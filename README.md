@@ -1,4 +1,5 @@
 # SA:COOP 8+ — Expansão Multiplayer
+# TELEGRAM: t.me/sacoop_plus
 
 <p align="center">
   <img src="docs/images/logo.png" alt="SA:COOP" width="440">
