@@ -1,0 +1,639 @@
+=== android_patch.py (850-end) ===
+   850	            self.cur = {"group": group, "bytes": 0, "files": [], "tmp": tmp, "hash": hashlib.sha256(),
+   851	                        "zip": zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED)}
+   852	        zi = zipfile.ZipInfo(path, (1980, 1, 1, 0, 0, 0))
+   853	        zi.compress_type, zi.external_attr, zi.create_system = zipfile.ZIP_STORED, 0o644 << 16, 0
+   854	        self.cur["zip"].writestr(zi, data)
+   855	        self.cur["files"].append((path, len(data)))
+   856	        self.cur["hash"].update(f"{path}\0{len(data)}\0{hashlib.sha256(data).hexdigest()}\n".encode("utf-8"))
+   857	        self.cur["bytes"] += len(data)
+   858	
+   859	    def close(self):
+   860	        cur, self.cur = self.cur, None
+   861	        if not cur:
+   862	            return
+   863	        cur["zip"].close()
+   864	        n = self.count[cur["group"]] = self.count.get(cur["group"], 0) + 1
+   865	        name = f"{cur['group']}-{n}-{cur['hash'].hexdigest()[:12]}"
+   866	        final = self.folder / (name + ".zip")
+   867	        if final.exists():
+   868	            cur["tmp"].unlink()
+   869	        else:
+   870	            cur["tmp"].rename(final)
+   871	        h = hashlib.sha256()
+   872	        with open(final, "rb") as f:
+   873	            while block := f.read(1 << 20):
+   874	                h.update(block)
+   875	        self.done.append((name, final.stat().st_size, h.hexdigest(), cur["files"]))
+   876	        print(f"bundle {name}: {final.stat().st_size >> 20} MB, {len(cur['files'])} files")
+   877	
+   878	    def write(self, game: str):
+   879	        self.close()
+   880	        lines = [f"game {game}"]
+   881	        for name, size, sha, files in self.done:
+   882	            lines.append(f"bundle {name} {size} {sha} {DATA_URL}{name}.zip")
+   883	            lines += [f"file {n} {path}" for path, n in files]
+   884	        (self.folder / "data.list").write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
+   885	        listed = {name + ".zip" for name, *_ in self.done}
+   886	        old = [f.name for f in self.folder.glob("*.zip") if f.name not in listed]
+   887	        total = sum(b[1] for b in self.done)
+   888	        print(f"data.list: {len(self.done)} bundles, {total / 2**20:.0f} MB" + (f"; not in it: {', '.join(old)}" if old else ""))
+   889	
+   890	
+   891	def main():
+   892	    ap = argparse.ArgumentParser()
+   893	    ap.add_argument("apk")
+   894	    ap.add_argument("out")
+   895	    ap.add_argument("--loader", default=str(ROOT / "build/release/bin/libSACOOP_loader.so"))
+   896	    ap.add_argument("--empty", default=str(ROOT / "build/stub/libempty.so"))
+   897	    ap.add_argument("--aml", required=True, help="libAML.so (arm64) of AndroidModLoader")
+   898	    ap.add_argument("--key", required=True, help="the signing key (JSON), made when missing: keep it")
+   899	    ap.add_argument("--mod", help="libcoop.so to put into the APK")
+   900	    ap.add_argument("--skygfx", help="libSkyGFXMobile64.so to put into the APK")
+   901	    ap.add_argument("--jpatch", help="the folder with libJPatch64.so 1.11 and its LICENSE to put into the APK")
+   902	    ap.add_argument("--ports", help="the folder of the AML mods fitted to 2.11.311 (tools/build.py's build/release/bin)")
+   903	    ap.add_argument("--skinpacks", help="the PC mod's package/coop/skinpacks to store in the APK")
+   904	    ap.add_argument("--voices", help="the skin voices made by tools/voices_mp3.py to store in the APK")
+   905	    ap.add_argument("--animpacks", help="the PC mod's package/coop/packs (animation files) to store in the APK")
+   906	    ap.add_argument("--textures", help="the textures to put into the game's databases (tools/texdb.py): a folder or a zip")
+   907	    ap.add_argument("--launcher", help="tools/build_launcher.py's build/launcher: SA:COOP's launcher as the app's icon")
+   908	    ap.add_argument("--slim", help="a folder for the data archives: the APK without the game's big data and the mod's "
+   909	                                   "packs, the launcher downloads them by data.list (needs --launcher)")
+   910	    ap.add_argument("--icon", default=str(ROOT / "tools/icon"),
+   911	                    help="the launcher icon in place of the game's: mipmap-*/ic_launcher*.webp made by tools/make_icon.py")
+   912	    args = ap.parse_args()
+   913	
+   914	    loader = Path(args.loader).read_bytes()
+   915	    if NEW_NEEDED.decode() not in Path(args.loader).name or loader[:4] != b"\x7fELF":
+   916	        sys.exit(f"not the loader: {args.loader}")
+   917	    key = apk_sign.load_or_make_key(args.key)
+   918	    src = zipfile.ZipFile(args.apk)
+   919	    names = {i.filename for i in src.infolist()}
+   920	    if LIB + "libGame.so" not in names:
+   921	        sys.exit("no lib/arm64-v8a/libGame.so: not GTA SA 2.11.311")
+   922	    textures = texdb.replaced(src, texdb.Pack(args.textures)) if args.textures else {}  # {the game's file: its new bytes}
+   923	    if textures:
+   924	        print(f"{len(textures)} files of the texture databases changed by {args.textures}")
+   925	    part = Path(args.out + ".part")
+   926	    out = RawZip(part)
+   927	    # the game's launcher icon files (the adaptive icon's front layer and the old launchers' two) by ours, the same names
+   928	    icons = {}
+   929	    for f in sorted(Path(args.icon).glob("mipmap-*/ic_launcher*.webp")):
+   930	        data = f.read_bytes()
+   931	        if data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+   932	            sys.exit(f"not a WebP picture: {f}")
+   933	        icons["res/" + f.relative_to(args.icon).as_posix()] = data
+   934	    if len(icons) != 15 or not set(icons) <= names:
+   935	        sys.exit(f"{args.icon}: not the 15 icon files of the game (tools/make_icon.py makes them)")
+   936	    if args.slim and not args.launcher:
+   937	        sys.exit("--slim needs --launcher: nothing else downloads the data")
+   938	    slim = Bundles(args.slim) if args.slim else None
+   939	
+   940	    def keep(group, name, data):  # the mod's packs: in the APK stored, or in the archives of the small one
+   941	        if slim:
+   942	            slim.add(group, name, data)
+   943	        else:
+   944	            out.add_stored(name, data)
+   945	
+   946	    signins = 0
+   947	    idles = 0
+   948	    with open(args.apk, "rb") as raw:
+   949	        for info in src.infolist():
+   950	            n = info.filename
+   951	            if n.startswith("META-INF/") and (n.endswith((".SF", ".RSA", ".DSA", ".EC")) or n == "META-INF/MANIFEST.MF"):
+   952	                continue  # the old signature
+   953	            if n in ("assets/PDALIFE.bin", "assets/PDALIFE.conf", LIB + NEW_NEEDED.decode(), LIB + "libAML.so",
+   954	                     LIB + "libcoop.so", LIB + "libSkyGFXMobile64.so", LIB + JPATCH) or n.startswith((SKINPACKS, VOICES, ANIMPACKS, LAUNCHER_ASSETS)) \
+   955	                    or n in {LIB + name for name in PORTS}:
+   956	                continue
+   957	            if slim and any(n.startswith(p) for p in SLIM):
+   958	                continue  # into the archives after this pass, in the order of their names
+   959	            fixed = None
+   960	            if n.startswith("classes") and n.endswith(".dex"):
+   961	                dex = src.read(info)
+   962	                menu = drop_pdalife_menu(dex)
+   963	                signin = skip_sign_in(menu or dex)
+   964	                signins += signin is not None
+   965	                idle = idle_wait(signin or menu or dex)
+   966	                idles += idle is not None
+   967	                fixed = idle or signin or menu
+   968	            if n == LIB + "libGame.so":
+   969	                out.add(n, patch_game(src.read(info)))
+   970	            elif n == "AndroidManifest.xml":
+   971	                manifest = add_permission(src.read(info), "android.permission.RECORD_AUDIO")
+   972	                if args.launcher:
+   973	                    # the open folder of mods (OpenFolder.java): a right the player gives in the phone's settings or not
+   974	                    manifest = add_permission(manifest, "android.permission.MANAGE_EXTERNAL_STORAGE")
+   975	                    # the launcher's own update (ApkUpdate.java): the system asks the player itself
+   976	                    manifest = add_permission(manifest, "android.permission.REQUEST_INSTALL_PACKAGES")
+   977	                    manifest = add_join_link(add_net_service(add_launcher(manifest)))
+   978	                out.add(n, manifest)
+   979	            elif fixed:
+   980	                out.add(n, fixed)
+   981	            elif n in icons:
+   982	                out.add_stored(n, icons[n])
+   983	            elif n in textures:
+   984	                out.add_stored(n, textures[n])
+   985	            elif n == LIB + "libPDALIFE.so":
+   986	                out.add(n, Path(args.empty).read_bytes())
+   987	            elif n.startswith("assets/res") and info.file_size < (1 << 20) and save_bundle(src.read(info)):
+   988	                out.add(n, EMPTY_ZIP)
+   989	                print(f"{n}: PDALIFE's save, an empty ZIP now")
+   990	            else:
+   991	                out.copy(raw, info)
+   992	    if signins != 1:
+   993	        sys.exit(f"Rockstar.login was found in {signins} dex files, expected one")
+   994	    if idles != 1:
+   995	        sys.exit(f"GameThread.guardedRun was found in {idles} dex files, expected one")
+   996	    out.add(LIB + NEW_NEEDED.decode(), loader)
+   997	    aml = Path(args.aml).read_bytes()
+   998	    if aml[:4] != b"\x7fELF" or b"AMLInterface" not in aml:
+   999	        sys.exit(f"not AML: {args.aml}")
+  1000	    out.add(LIB + "libAML.so", aml)
+  1001	    if args.mod:
+  1002	        mod = Path(args.mod).read_bytes()
+  1003	        if mod[:4] != b"\x7fELF" or b"GetModInfo" not in mod:
+  1004	            sys.exit(f"not an AML mod: {args.mod}")
+  1005	        out.add(LIB + "libcoop.so", mod)
+  1006	        # The mod carries the core of ZeroTier One (MPL 2.0, which asks to tell where its source is) and two libraries of
+  1007	        # its own under MIT: their licenses go beside it
+  1008	        zt = ROOT / "third_party" / "zerotier"
+  1009	        out.add(LICENSES + "ZeroTier.txt", (
+  1010	            "libcoop.so carries the core of ZeroTier One 1.16.2 (c) ZeroTier, Inc., under the Mozilla Public License 2.0. "
+  1011	            "Its source: third_party/zerotier of https://github.com/Karimov-Akbar/sa-coop-android\n\n").encode("utf-8")
+  1012	            + (zt / "LICENSE-MPL.txt").read_bytes())
+  1013	        out.add(LICENSES + "prometheus-cpp-lite.txt", (zt / "ext" / "prometheus-cpp-lite-1.0" / "LICENSE").read_bytes())
+  1014	        out.add(LICENSES + "nlohmann-json.txt", (zt / "ext" / "nlohmann" / "LICENSE.MIT").read_bytes())
+  1015	        out.add(LICENSES + "CLEO.txt", (ROOT / "third_party" / "cleo" / "LICENSES.txt").read_bytes())
+  1016	    if args.skygfx:
+  1017	        sky = Path(args.skygfx).read_bytes()
+  1018	        if sky[:4] != b"ELF" or b"GetModInfo" not in sky:
+  1019	            sys.exit(f"not an AML mod: {args.skygfx}")
+  1020	        out.add(LIB + "libSkyGFXMobile64.so", sky)
+  1021	    if args.jpatch:
+  1022	        data = (Path(args.jpatch) / JPATCH).read_bytes()
+  1023	        if hashlib.sha256(data).hexdigest() != JPATCH_SHA256:
+  1024	            sys.exit(f"not JPatch 1.11: {args.jpatch}/{JPATCH}")
+  1025	        out.add(LIB + JPATCH, data)
+  1026	        out.add(LICENSES + "JPatch.txt", (
+  1027	            "libJPatch64.so is JPatch 1.11 by RusJJ (https://github.com/AndroidModLoader/JPatch), unchanged. It is in this APK "
+  1028	            "by its author's leave, and his licence below holds for it.\n\n").encode("utf-8")
+  1029	            + (Path(args.jpatch) / "LICENSE").read_bytes())
+  1030	    if args.ports:
+  1031	        for name, (licence, what, kind) in PORTS.items():
+  1032	            data = (Path(args.ports) / name).read_bytes()
+  1033	            if data[:4] != b"\x7fELF" or b"GetModInfo" not in data:
+  1034	                sys.exit(f"not an AML mod: {name} in {args.ports}")
+  1035	            out.add(LIB + name, data)
+  1036	            out.add(LICENSES + name[:-3] + ".txt", (
+  1037	                f"{name} is {what} ({kind}), fitted to GTA:SA 2.11.311 by SA:COOP. Its source: "
+  1038	                f"{Path(licence).parent.as_posix()} of https://github.com/Karimov-Akbar/sa-coop-android\n\n").encode("utf-8")
+  1039	                + (ROOT / licence).read_bytes())
+  1040	    if args.skinpacks:
+  1041	        base, stored = Path(args.skinpacks), 0
+  1042	        for f in sorted(base.rglob("*")):
+  1043	            rel = f.relative_to(base).as_posix().lower()
+  1044	            if f.is_file() and rel.count("/") == 1 and rel.endswith((".dff", ".txd", "/peds.ide")):
+  1045	                keep("skins-" + re.sub(r"[^a-z0-9.-]", "-", rel.split("/")[0]), SKINPACKS + rel, f.read_bytes())
+  1046	                stored += 1
+  1047	        if not stored:
+  1048	            sys.exit(f"no skin packs in {args.skinpacks}")
+  1049	        print(f"{stored} files of the skin packs stored")
+  1050	    if args.voices:
+  1051	        base, stored = Path(args.voices), 0
+  1052	        for f in sorted(base.rglob("*")):
+  1053	            rel = f.relative_to(base).as_posix().lower()
+  1054	            if f.is_file() and rel.split("/")[0] in ("female", "male", "names", "speech") and not rel.endswith(".part.mp3"):
+  1055	                keep("voices", VOICES + rel, f.read_bytes())
+  1056	                stored += 1
+  1057	        if not stored:
+  1058	            sys.exit(f"no voices in {args.voices}")
+  1059	        print(f"{stored} files of the skin voices stored")
+  1060	    if args.animpacks:
+  1061	        files = [f for f in sorted(Path(args.animpacks).glob("*.ifp")) if f.is_file()]
+  1062	        if not files:
+  1063	            sys.exit(f"no animation packs in {args.animpacks}")
+  1064	        for f in files:
+  1065	            data = f.read_bytes()
+  1066	            if data[:4] not in (b"ANP3", b"ANP2"):
+  1067	                sys.exit(f"not an animation file of San Andreas: {f}")
+  1068	            keep("anims", ANIMPACKS + f.name.lower(), data)
+  1069	        print(f"{len(files)} animation packs stored")
+  1070	    if slim:
+  1071	        for prefix, group in SLIM.items():
+  1072	            for info in sorted((i for i in src.infolist() if i.filename.startswith(prefix) and i.file_size), key=lambda i: i.filename):
+  1073	                slim.add(group, info.filename, textures.get(info.filename) or src.read(info))
+  1074	        slim.write("2.11.311")
+  1075	    if args.launcher:
+  1076	        base = Path(args.launcher)
+  1077	        dex = (base / "classes.dex").read_bytes()
+  1078	        if dex[:4] != b"dex\n":
+  1079	            sys.exit(f"not a dex: {base / 'classes.dex'}")
+  1080	        taken = [int(m.group(1) or 1) for m in (re.fullmatch(r"classes(\d*)\.dex", x) for x in names) if m]
+  1081	        out.add(f"classes{max(taken) + 1}.dex", dex)
+  1082	        files = [f for f in sorted((base / LAUNCHER_ASSETS).rglob("*")) if f.is_file()]
+  1083	        for f in files:  # stored: the sounds are opened as file descriptors (SoundPool)
+  1084	            out.add_stored(LAUNCHER_ASSETS + f.relative_to(base / LAUNCHER_ASSETS).as_posix(), f.read_bytes())
+  1085	        native = base / "libsacooplauncher.so"
+  1086	        if not native.is_file() or native.read_bytes()[:4] != b"\x7fELF":
+  1087	            sys.exit(f"no {native}: tools/build_launcher.py builds it")
+  1088	        out.add(LIB + native.name, native.read_bytes())
+  1089	        print(f"launcher: classes{max(taken) + 1}.dex, {native.name}, {len(files)} files")
+  1090	    out.close(key)
+  1091	    os.replace(part, args.out)
+  1092	    print(f"{args.out}: {Path(args.out).stat().st_size} bytes")
+  1093	
+  1094	
+  1095	if __name__ == "__main__":
+  1096	    main()
+
+=== ModUpdate.java e ApkUpdate.java ===
+package com.sacoop.launcher;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.security.GeneralSecurityException;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.util.Base64;
+
+/**
+ * The mod's own update, as the PC launcher's: the newest release's mod.list (tools/mod_list.py) names its libcoop.so with
+ * the version, the protocol, the size and the hash, and is signed with the APK's key, so a file put into a release by
+ * somebody else never runs. The file goes to files/packs/mod with a note (mod.txt); the loader gives it to AML instead of
+ * the APK's copy when it is not older (src/android-loader, ModSource.h). The APK itself (this launcher, the loader, the
+ * game's patched files) cannot change so: a mod that needs a newer one says which (tools/apk_level.py).
+ */
+final class ModUpdate {
+    enum State { NONE, AVAILABLE, WORKING, DONE, FAILED, NEW_APK }
+
+    /** a build of the mod: the one that will run, or the newest release's */
+    static final class Mod {
+        String version, sha256 = "", url = "";
+        int protocol, apkLevel;
+        long size;
+
+        Mod(String version, int protocol) {
+            this.version = version;
+            this.protocol = protocol;
+        }
+    }
+
+    // not through api.github.com: it answers 60 questions an hour to an address, and a carrier's phones share theirs
+    private static final String LIST = Releases.LATEST + "mod.list", TEST_LIST = Releases.ASSETS + "test/mod.list";
+    private static final long MOST = 64L << 20;
+
+    private final App app;
+    private final File folder;  // /data/user/<n>/<package>/files/packs/mod
+    volatile State state = State.NONE;
+    volatile Mod installed, latest;
+    volatile long done;
+    private volatile boolean closed;
+    private Thread worker;
+    private static final Object DISK = new Object();  // one at a time in this process, as GameData's
+
+    ModUpdate(App app, File files) {
+        this.app = app;
+        folder = new File(files, "packs/mod");
+        installed = read();
+    }
+
+    private File lib() {
+        return new File(folder, "libcoop.so");
+    }
+
+    private File note() {
+        return new File(folder, "mod.txt");
+    }
+
+    /** what the loader will take: the update put in here, or the APK's own (one of an APK since replaced is dropped) */
+    private Mod read() {
+        Mod own = new Mod(BuildInfo.VERSION, BuildInfo.PROTOCOL);
+        if (!note().isFile()) return own;
+        try {
+            String[] f = new String(Files.readAllBytes(note().toPath()), StandardCharsets.UTF_8).trim().split(" ");
+            Mod m = new Mod(f[0], Integer.parseInt(f[1]));
+            m.size = Long.parseLong(f[2]);
+            m.sha256 = f[3];
+            int newer = Releases.compare(m.version, own.version);
+            if (lib().length() == m.size && (newer > 0 || (newer == 0 && Long.parseLong(f[4]) == app.apkTime()))) return m;
+        } catch (IOException | RuntimeException ignored) {
+        }
+        //noinspection ResultOfMethodCallIgnored
+        note().delete();
+        //noinspection ResultOfMethodCallIgnored
+        lib().delete();
+        return own;
+    }
+
+    /**
+     * mod.list: "mod <version> <protocol> <apk level> <bytes> <sha256> <url>", then "sign <base64>" of that line. Null
+     * when it is not signed with this key or names anything but a file of this repository's releases.
+     */
+    static Mod parse(String text, PublicKey key) {
+        return parse(text, key, "mod", MOST);
+    }
+
+    /** the same for apk.list, whose line begins with "apk" (ApkUpdate) */
+    static Mod parse(String text, PublicKey key, String kind, long most) {
+        String[] lines = text.split("\r?\n");
+        if (key == null || lines.length < 2 || !lines[1].startsWith("sign ")) return null;
+        try {
+            Signature s = Signature.getInstance("SHA256withRSA");
+            s.initVerify(key);
+            s.update(lines[0].getBytes(StandardCharsets.UTF_8));
+            if (!s.verify(Base64.getDecoder().decode(lines[1].substring(5).trim()))) return null;
+            String[] f = lines[0].split(" ");
+            if (f.length != 7 || !f[0].equals(kind) || !f[1].matches("\\d{1,4}(\\.\\d{1,4}){1,3}")) return null;
+            Mod m = new Mod(f[1], Integer.parseInt(f[2]));
+            m.apkLevel = Integer.parseInt(f[3]);
+            m.size = Long.parseLong(f[4]);
+            m.sha256 = f[5];
+            m.url = f[6];
+            return m.size > 0 && m.size <= most && m.sha256.matches("[0-9a-f]{64}") && m.url.startsWith(Releases.ASSETS) ? m : null;
+        } catch (GeneralSecurityException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** the mod a list names; null without network, without the list (releases up to 0.3.5) or with one that is not ours */
+    private Mod ask(String list) {
+        Http.Response r = Http.request("GET", list, null, 15000);
+        if (r.status != 200) return null;
+        Mod m = parse(r.body, app.apkKey());
+        if (m == null) app.note("the release's mod.list is not signed with this APK's key: left alone");
+        return m;
+    }
+
+    /**
+     * Asks the newest release once, at the launcher's start; «Обновлять мод: Сам» puts a newer mod in at once. A testers'
+     * APK asks the prerelease «test» too: its builds come to the testers till a release has their version.
+     */
+    void check() {
+        app.run(() -> {
+            Mod m = ask(LIST), test = BuildInfo.TEST ? ask(TEST_LIST) : null;
+            if (test != null && (m == null || Releases.compare(test.version, m.version) > 0)) m = test;
+            if (m == null || closed) return;
+            int newer = Releases.compare(m.version, installed.version);
+            if (newer < 0 || (newer == 0 && !anotherBuild(m))) return;
+            latest = m;
+            app.note("the mod " + m.version + " is out, here is " + installed.version + (newer == 0 ? " of another build" : ""));
+            if (m.apkLevel > BuildInfo.APK_LEVEL) state = State.NEW_APK;
+            else if (app.launcherBool("auto_update", true)) start();
+            else state = State.AVAILABLE;
+            app.redraw();
+        });
+    }
+
+    /** the same version, other bytes: a release over a test build, or a release whose file was put right */
+    private boolean anotherBuild(Mod m) {
+        try {
+            String have = !installed.sha256.isEmpty() ? installed.sha256 : Bundles.sha256(app.apkMod());
+            return !have.equals(m.sha256);
+        } catch (IOException e) {
+            return false;  // the APK's own copy cannot be read: by the version alone
+        }
+    }
+
+    synchronized void start() {
+        if (latest == null || state == State.WORKING) return;
+        state = State.WORKING;
+        done = 0;
+        worker = new Thread(() -> {
+            synchronized (DISK) {
+                if (!closed) work(latest);
+            }
+        }, "sacoop-update");
+        worker.start();
+    }
+
+    /** the launcher goes: a download stops where it is, the next launcher goes on with it */
+    void close() {
+        closed = true;
+        if (worker != null) worker.interrupt();
+    }
+
+    private void work(Mod m) {
+        File part = new File(folder, m.sha256.substring(0, 16) + ".part");
+        File[] old = folder.listFiles((d, n) -> n.endsWith(".part") && !n.equals(part.getName()));
+        if (old != null)
+            for (File f : old) //noinspection ResultOfMethodCallIgnored
+                f.delete();
+        long[] shown = {0};
+        for (int tries = 1; tries <= 5 && !closed; ++tries) {
+            boolean whole = Download.fetch(m.url, part, m.size, m.sha256, have -> {
+                done = have;
+                long now = System.currentTimeMillis();
+                if (now - shown[0] > 100) {
+                    shown[0] = now;
+                    app.redraw();
+                }
+                return !closed;
+            });
+            try {
+                if (whole) {
+                    put(m, part);
+                    return;
+                }
+                if (!closed) Thread.sleep(2000L * tries);
+            } catch (InterruptedException e) {
+                return;
+            } catch (IOException e) {
+                app.note("the mod's update was not put in: " + e);
+                break;
+            }
+        }
+        if (closed) return;
+        app.note("the mod's update did not come");
+        state = State.FAILED;
+        app.redraw();
+    }
+
+    private void put(Mod m, File part) throws IOException {
+        //noinspection ResultOfMethodCallIgnored
+        note().delete();  // until the new file is in its place the loader takes the APK's
+        Files.move(part.toPath(), lib().toPath(), StandardCopyOption.REPLACE_EXISTING);
+        File tmp = new File(folder, "mod.txt.part");
+        try (OutputStream o = new FileOutputStream(tmp)) {
+            o.write((m.version + " " + m.protocol + " " + m.size + " " + m.sha256 + " " + app.apkTime() + "\n").getBytes(StandardCharsets.UTF_8));
+        }
+        Files.move(tmp.toPath(), note().toPath(), StandardCopyOption.REPLACE_EXISTING);
+        app.note("the mod is " + m.version + " now, was " + installed.version);
+        installed = m;
+        state = State.DONE;
+        app.modChanged();
+        app.redraw();
+    }
+}
+---
+package com.sacoop.launcher;
+
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInstaller;
+import android.os.Build;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+
+/**
+ * The launcher's own update (23.12): what the mod's update cannot bring, the loader, the launcher and AML, comes only with
+ * an APK. The newest release's apk.list (tools/mod_list.py --apk), signed as mod.list, names its small APK; on the
+ * player's tap it is downloaded and given to the system, which asks the player and puts it over this one: the saves, the
+ * settings and the downloaded data stay. Only for a small APK: over a full one the game's data would go with it, so there
+ * the release's page is all there is (ModUpdate, NEW_APK).
+ */
+final class ApkUpdate {
+    enum State { NONE, AVAILABLE, WORKING, ASKING, FAILED, REFUSED }
+
+    private static final long MOST = 160L << 20;
+
+    private final App app;
+    private final File part;
+    private final String action;
+    volatile State state = State.NONE;
+    volatile ModUpdate.Mod latest;
+    volatile long done;
+    private volatile boolean closed;
+    private Thread worker;
+
+    /** the system's word on the installation; success never comes here: this process is gone by then */
+    private final BroadcastReceiver answer = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            int status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent ask = i.getParcelableExtra(Intent.EXTRA_INTENT);
+                try {
+                    app.activity.startActivity(ask);
+                } catch (RuntimeException e) {
+                    refused("the system's question did not open: " + e);
+                }
+            } else if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {  // the player said no
+                state = State.AVAILABLE;
+            } else if (status != PackageInstaller.STATUS_SUCCESS) {
+                refused(status + " " + i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+            }
+            app.redraw();
+        }
+    };
+
+    ApkUpdate(App app) {
+        this.app = app;
+        part = new File(app.activity.getCacheDir(), "update.apk");
+        action = app.activity.getPackageName() + ".APK_UPDATE";
+        IntentFilter f = new IntentFilter(action);
+        if (Build.VERSION.SDK_INT >= 33) app.activity.registerReceiver(answer, f, Context.RECEIVER_NOT_EXPORTED);
+        else app.activity.registerReceiver(answer, f);
+    }
+
+    void close() {
+        closed = true;
+        app.activity.unregisterReceiver(answer);
+    }
+
+    void check() {
+        if (app.data.inApk()) return;
+        app.run(() -> {
+            Http.Response r = Http.request("GET", Releases.LATEST + "apk.list", null, 15000);
+            ModUpdate.Mod m = r.status == 200 ? ModUpdate.parse(r.body, app.apkKey(), "apk", MOST) : null;
+            if (m == null) return;
+            if (Releases.compare(m.version, BuildInfo.VERSION) <= 0) {
+                //noinspection ResultOfMethodCallIgnored
+                part.delete();  // of the update that is in now
+                return;
+            }
+            latest = m;
+            state = State.AVAILABLE;
+            app.note("the APK " + m.version + " is out, here is " + BuildInfo.VERSION);
+            app.redraw();
+        });
+    }
+
+    synchronized void start() {
+        if (latest == null || state == State.WORKING || (worker != null && worker.isAlive())) return;
+        state = State.WORKING;
+        done = 0;
+        worker = new Thread(this::work, "sacoop-apk");
+        worker.start();
+    }
+
+    private void work() {
+        ModUpdate.Mod m = latest;
+        long[] shown = {0};
+        boolean whole = false;
+        // a part of another release fails the check of its hash and is dropped: the next try takes it from the start
+        for (int tries = 1; tries <= 5 && !whole && !closed; ++tries) {
+            whole = Download.fetch(m.url, part, m.size, m.sha256, have -> {
+                done = have;
+                long now = System.currentTimeMillis();
+                if (now - shown[0] > 100) {
+                    shown[0] = now;
+                    app.redraw();
+                }
+                return !closed;
+            });
+            if (!whole && !closed) android.os.SystemClock.sleep(2000L * tries);
+        }
+        if (closed) return;
+        if (!whole) {
+            app.note("the APK's update did not come");
+            state = State.FAILED;
+        } else {
+            try {
+                install(m);
+            } catch (IOException | RuntimeException e) {
+                refused(e.toString());
+            }
+        }
+        app.redraw();
+    }
+
+    private void install(ModUpdate.Mod m) throws IOException {
+        PackageInstaller installer = app.activity.getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams p = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        p.setAppPackageName(app.activity.getPackageName());
+        p.setSize(m.size);
+        int id = installer.createSession(p);
+        try (PackageInstaller.Session s = installer.openSession(id)) {
+            try (InputStream in = new FileInputStream(part); OutputStream out = s.openWrite("base.apk", 0, m.size)) {
+                byte[] buf = new byte[1 << 17];
+                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                s.fsync(out);
+            }
+            // mutable: the system adds its answer to it
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            state = State.ASKING;
+            s.commit(PendingIntent.getBroadcast(app.activity, id, new Intent(action).setPackage(app.activity.getPackageName()), flags).getIntentSender());
+        } catch (IOException | RuntimeException e) {
+            installer.abandonSession(id);
+            throw e;
+        }
+    }
+
+    /** the system does not take it: from here on the release's page */
+    private void refused(String why) {
+        app.note("the APK's update was not put in: " + why);
+        state = State.REFUSED;
+    }
+}
+
+=== Assets do ultimo release publico sa-coop-android ===
+TAG: v0.3.6.1
+apk.list 554 https://github.com/Karimov-Akbar/sa-coop-android/releases/download/v0.3.6.1/apk.list
+data.list 302084 https://github.com/Karimov-Akbar/sa-coop-android/releases/download/v0.3.6.1/data.list
+libcoop.so 8300032 https://github.com/Karimov-Akbar/sa-coop-android/releases/download/v0.3.6.1/libcoop.so
+mod.list 527 https://github.com/Karimov-Akbar/sa-coop-android/releases/download/v0.3.6.1/mod.list
+SA-COOP-Android-0.3.6.1.zip 2118871584 https://github.com/Karimov-Akbar/sa-coop-android/releases/download/v0.3.6.1/SA-COOP-Android-0.3.6.1.zip
+SA-COOP-Android-Launcher-0.3.6.1.apk 66322181 https://github.com/Karimov-Akbar/sa-coop-android/releases/download/v0.3.6.1/SA-COOP-Android-Launcher-0.3.6.1.apk

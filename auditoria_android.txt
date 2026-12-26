@@ -1,0 +1,1330 @@
+=== HEAD ANDROID ===
+4e87dc9 JPatch comes with the mod's update, and the launcher updates its own APK
+
+=== AMBIENTE ANDROID NO NOBARA ===
+python3         : /usr/bin/python3
+java            : NAO INSTALADO
+javac           : NAO INSTALADO
+keytool         : NAO INSTALADO
+gradle          : NAO INSTALADO
+adb             : NAO INSTALADO
+zipalign        : NAO INSTALADO
+apksigner       : NAO INSTALADO
+unzip           : /usr/bin/unzip
+7z              : /usr/bin/7z
+ANDROID_HOME= ANDROID_NDK=
+.:
+total 140
+drwxr-xr-x 8 carlos carlos  4096 dez 26 11:54 .
+drwxr-xr-x 5 carlos carlos  4096 dez 26 11:54 ..
+drwxr-xr-x 3 carlos carlos  4096 dez 26 11:54 docs
+drwxr-xr-x 7 carlos carlos  4096 dez 26 11:54 .git
+-rw-r--r-- 1 carlos carlos    77 dez 26 11:54 .gitattributes
+drwxr-xr-x 4 carlos carlos  4096 dez 26 11:54 .github
+-rw-r--r-- 1 carlos carlos   154 dez 26 11:54 .gitignore
+-rw-r--r-- 1 carlos carlos  1070 dez 26 11:54 LICENSE
+-rw-r--r-- 1 carlos carlos 37405 dez 26 11:54 README.md
+-rw-r--r-- 1 carlos carlos 55060 dez 26 11:54 README.ru.md
+drwxr-xr-x 7 carlos carlos  4096 dez 26 11:54 src
+drwxr-xr-x 7 carlos carlos  4096 dez 26 11:54 third_party
+drwxr-xr-x 3 carlos carlos  4096 dez 26 11:54 tools
+
+.github/workflows/:
+total 16
+drwxr-xr-x 2 carlos carlos 4096 dez 26 11:54 .
+drwxr-xr-x 4 carlos carlos 4096 dez 26 11:54 ..
+-rw-r--r-- 1 carlos carlos 8078 dez 26 11:54 build.yml
+
+tools/:
+total 232
+drwxr-xr-x 3 carlos carlos  4096 dez 26 11:54 .
+drwxr-xr-x 8 carlos carlos  4096 dez 26 11:54 ..
+-rw-r--r-- 1 carlos carlos 57538 dez 26 11:54 android_patch.py
+-rw-r--r-- 1 carlos carlos   477 dez 26 11:54 apk_level.py
+-rw-r--r-- 1 carlos carlos  5561 dez 26 11:54 apk_sign.py
+-rw-r--r-- 1 carlos carlos  5999 dez 26 11:54 build_launcher.py
+-rw-r--r-- 1 carlos carlos 14667 dez 26 11:54 build.py
+-rw-r--r-- 1 carlos carlos  3438 dez 26 11:54 ci_inputs.py
+-rw-r--r-- 1 carlos carlos  6281 dez 26 11:54 fnasm.py
+-rw-r--r-- 1 carlos carlos  3237 dez 26 11:54 fsd_check.py
+-rw-r--r-- 1 carlos carlos  6783 dez 26 11:54 gen_cleo_fields.py
+-rw-r--r-- 1 carlos carlos  1403 dez 26 11:54 gen_driveby_icon.py
+-rw-r--r-- 1 carlos carlos  6298 dez 26 11:54 gen_emotes.py
+-rw-r--r-- 1 carlos carlos 18504 dez 26 11:54 gen_map210.py
+-rw-r--r-- 1 carlos carlos  1902 dez 26 11:54 gen_phone_keys.py
+-rw-r--r-- 1 carlos carlos  1936 dez 26 11:54 gen_skins.py
+-rw-r--r-- 1 carlos carlos  1732 dez 26 11:54 gen_varmap.py
+-rw-r--r-- 1 carlos carlos  1799 dez 26 11:54 gen_ways.py
+-rw-r--r-- 1 carlos carlos  4687 dez 26 11:54 i18n_check.py
+drwxr-xr-x 7 carlos carlos  4096 dez 26 11:54 icon
+-rw-r--r-- 1 carlos carlos   259 dez 26 11:54 jpatch.py
+-rw-r--r-- 1 carlos carlos  3118 dez 26 11:54 make_icon.py
+-rw-r--r-- 1 carlos carlos  3805 dez 26 11:54 mod_list.py
+-rw-r--r-- 1 carlos carlos 13609 dez 26 11:54 scm_map.py
+-rw-r--r-- 1 carlos carlos  7939 dez 26 11:54 texdb.py
+-rw-r--r-- 1 carlos carlos  5340 dez 26 11:54 voices_mp3.py
+
+=== WORKFLOWS ===
+--- .github/workflows/build.yml ---
+# Builds the mod on every push to main. A tag like v0.3.5, or Run workflow by hand, also makes the whole APK the way
+# the test APKs were made: the game's APK of 2.11.311, AML, SkyGFX, JPatch and the textures come from the draft release "ci-inputs"
+# (tools/ci_inputs.py), the skin packs, the animation packs and the skin voices from the PC repository (its tag of
+# the same name, or the ref given by hand), the signing key from the secret COOP_SIGNING_KEY (the testers' key: the
+# APK installs over theirs). The APK goes to the run's artifacts. A tag also publishes it as a release packed in zip
+# with the text of .github/release-notes.md: a release file must be under 2 GiB, past that the zip goes in volumes.
+# Beside it go libcoop.so and mod.list (tools/mod_list.py): the launchers of the phones update the mod by them.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      pc_ref:
+        description: "The PC repository's tag or branch for the skin packs, animation packs and voices"
+        default: main
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      # The repository is SHA-256 (it was made so on GitHub), and actions/checkout makes a SHA-1 one that cannot take
+      # its commits (04.12.2026: "couldn't find remote ref"): fetched by hand. The PC repository is SHA-1, as usual.
+      - name: Get the sources
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY"
+          git fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='%h %s'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Get the NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27d
+          add-to-path: false
+
+      - name: Check the layers (Feature-Sliced Design)
+        run: python tools/fsd_check.py
+
+      - name: Check the translations
+        env:
+          PYTHONUTF8: "1"
+        run: python tools/i18n_check.py
+
+      - name: Which APK
+        id: apk
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        env:
+          PC_REF: ${{ inputs.pc_ref }}
+        shell: python
+        run: |
+          import os, re
+          tag = os.environ["GITHUB_REF_NAME"] if os.environ["GITHUB_REF"].startswith("refs/tags/v") else ""
+          text = open("src/common/config/version/Version.h", encoding="utf-8").read()
+          ver = tag[1:] if tag else re.search(r'COOP_VERSION_STR "([^"]+)"', text).group(1)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"ver={ver}\npc_ref={tag or os.environ.get('PC_REF') or 'main'}\n")
+              f.write(f"apk=SA-COOP Android {ver}.apk\n")
+
+      # JPatch among them goes into the mod too
+      - name: Get the game's APK, AML, SkyGFX, JPatch and the textures
+        if: steps.apk.outputs.ver != ''
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python tools/ci_inputs.py inputs
+
+      - name: Build the mod
+        env:
+          ANDROID_NDK: ${{ steps.ndk.outputs.ndk-path }}
+          PYTHONUTF8: "1"
+        run: python tools/build.py ${{ steps.apk.outputs.ver != '' && '--jpatch inputs' || '' }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SA-COOP-Android-mod
+          path: build/release/bin/
+
+      - name: Get the PC repository's packs and voices
+        if: steps.apk.outputs.ver != ''
+        uses: actions/checkout@v4
+        with:
+          repository: Karimov-Akbar/sa-coop
+          ref: ${{ steps.apk.outputs.pc_ref }}
+          path: pc
+          sparse-checkout: package/coop
+
+      - name: Make the skin voices for the phone
+        if: steps.apk.outputs.ver != ''
+        run: |
+          python -m pip install --quiet imageio-ffmpeg==0.8.2
+          $ff = python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
+          python tools/voices_mp3.py pc/package/coop/voices voices-mp3 $ff
+
+      - name: Get Java for the launcher
+        if: steps.apk.outputs.ver != ''
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # the runner's SDK (ANDROID_HOME) has the platform and the build-tools it needs
+      - name: Build the launcher
+        if: steps.apk.outputs.ver != ''
+        env:
+          ANDROID_NDK: ${{ steps.ndk.outputs.ndk-path }}
+          PYTHONUTF8: "1"
+        shell: bash
+        run: ANDROID_SDK="$ANDROID_HOME" python tools/build_launcher.py
+
+      - name: Make the APK
+        if: steps.apk.outputs.ver != ''
+        env:
+          COOP_SIGNING_KEY: ${{ secrets.COOP_SIGNING_KEY }}
+          APK: ${{ steps.apk.outputs.apk }}
+        shell: python
+        run: |
+          import os, subprocess, sys
+          if not os.environ.get("COOP_SIGNING_KEY"):
+              sys.exit("no secret COOP_SIGNING_KEY")
+          key = os.path.join(os.environ["RUNNER_TEMP"], "coop.key.json")
+          with open(key, "w", encoding="utf-8") as f:
+              f.write(os.environ["COOP_SIGNING_KEY"])
+          os.makedirs("out", exist_ok=True)
+          try:
+              if os.environ["GITHUB_REF"].startswith("refs/tags/v"):  # first: a tag that is not the mod's version stops here
+                  subprocess.run([sys.executable, "tools/mod_list.py", "build/release/bin/libcoop.so", "dist", "--key", key,
+                                  "--tag", os.environ["GITHUB_REF_NAME"]], check=True)
+              subprocess.run([sys.executable, "tools/android_patch.py", "inputs/game.apk", "out/" + os.environ["APK"],
+                              "--key", key, "--aml", "inputs/libAML.so", "--skygfx", "inputs/libSkyGFXMobile64.so",
+                              "--jpatch", "inputs",
+                              "--textures", "inputs/pc-textures.zip",
+                              "--skinpacks", "pc/package/coop/skinpacks", "--animpacks", "pc/package/coop/packs",
+                              "--voices", "voices-mp3", "--mod", "build/release/bin/libcoop.so",
+                              "--ports", "build/release/bin", "--launcher", "build/launcher"], check=True)
+          finally:
+              os.remove(key)
+          os.remove("inputs/game.apk")
+
+      - uses: actions/upload-artifact@v4
+        if: steps.apk.outputs.ver != ''
+        with:
+          name: SA-COOP-Android-${{ steps.apk.outputs.ver }}-apk
+          path: out/
+          compression-level: 0
+
+      - name: Pack the APK for the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          APK: ${{ steps.apk.outputs.apk }}
+          VER: ${{ steps.apk.outputs.ver }}
+        shell: python
+        run: |
+          import os, shutil, subprocess
+          seven = shutil.which("7z") or r"C:\Program Files\7-Zip\7z.exe"
+          os.makedirs("dist", exist_ok=True)
+          arc = os.path.abspath(f"dist/SA-COOP-Android-{os.environ['VER']}.zip")
+          # 05.12.2026: players' "data error" came from copies broken on the way (the LibertyCity bot's copy had zero
+          # holes, the release file was whole). A plain Deflate zip opens in the phone's own file manager too
+          pack = [seven, "a", "-tzip", "-mx=9", "-mm=Deflate", "-bsp0", "-bso0", arc, os.environ["APK"]]
+          subprocess.run(pack, cwd="out", check=True)
+          if os.path.getsize(arc) >= (2 << 30) - (16 << 20):
+              os.remove(arc)
+              subprocess.run(pack[:-2] + ["-v1900m", arc, os.environ["APK"]], cwd="out", check=True)
+          for n in sorted(os.listdir("dist")):
+              print(n, os.path.getsize(os.path.join("dist", n)), "bytes")
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: SA:COOP Android ${{ github.ref_name }}
+          files: dist/*
+          body_path: .github/release-notes.md
+
+=== tools/build.py ===
+#!/usr/bin/env python3
+"""
+SA:COOP for Android: GTA SA 2.11.311, arm64-v8a, Android 9+ (NDK clang).
+
+    python tools/build.py           libcoop.so (the mod, an AML mod) and libSACOOP_loader.so (the loader the patcher
+                                    puts into an APK of 2.11.311 to start AML)
+    python tools/build.py --debug   with -O0
+    python tools/build.py --with "E:/GTA COOP Tests/android/bot"
+                                    the mod with the test bot's sources (the PC's --with), into build/test/bin
+
+The NDK is taken from E:/Android/Sdk/ndk/27.3.13750724, or ANDROID_NDK. Output in build/<release|debug>/bin: the
+stripped libraries for the phone and the same with symbols (*.so.dbg) for reading crash addresses.
+"""
+import argparse
+import concurrent.futures as futures
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from jpatch import JPATCH_SHA256
+
+ROOT = Path(__file__).resolve().parent.parent
+
+NDK = Path(os.environ.get("ANDROID_NDK", "E:/Android/Sdk/ndk/27.3.13750724"))
+BIN = NDK / "toolchains" / "llvm" / "prebuilt" / "windows-x86_64" / "bin"
+CC, CXX, STRIP = BIN / "clang.exe", BIN / "clang++.exe", BIN / "llvm-strip.exe"
+TARGET = "--target=aarch64-linux-android28"  # minSdk of the game
+OUT = ROOT / "build"
+
+WARN = ["-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-missing-field-initializers", "-Wno-invalid-offsetof"]
+# 16 KB pages: phones with Android 15+ may have them, a library aligned to 4 KB does not load there
+LINK = ["-shared", "-Wl,--gc-sections", "-Wl,--build-id=sha1", "-Wl,-z,max-page-size=16384", "-Wl,-z,relro,-z,now"]
+
+
+# src/common (NatTraversal's HTTP is the mod's JNI, shared/platform/http), and ENet with its POSIX socket layer
+COMMON = ["src/common/lib/log/Log.cpp", "src/common/lib/util/Util.cpp", "src/common/lib/ini/Ini.cpp",
+          "src/common/api/net/Net.cpp", "src/common/api/net/Kex.cpp", "src/common/lib/crypto/Crypto.cpp", "src/common/api/nat-traversal/NatTraversal.cpp",
+          "src/common/api/lobby/Lobby.cpp", "src/common/lib/save/SaveTitle.cpp", "src/common/lib/i18n/I18n.cpp",
+          "src/common/api/nat-traversal/JoinWay.cpp", "src/common/api/nat-traversal/PacketShapes.cpp",
+          "src/common/api/nat-traversal/TcpWay.cpp", "src/common/api/nat-traversal/TracePath.cpp",
+          "src/common/api/nat-traversal/ZtLink.cpp", "src/common/api/nat-traversal/ZtWay.cpp"]
+# The core of ZeroTier One 1.16.2 (node/, MPL 2.0), taken as the PC's build takes it (see its tools/build.py): the
+# joiner's way to a host whose packets its network keeps out (common/api/nat-traversal/ZtLink.h), no ZT_SDK
+ZT = "third_party/zerotier"
+ZT_INC = [f"{ZT}/include", f"{ZT}/ext/prometheus-cpp-lite-1.0/core/include",
+          f"{ZT}/ext/prometheus-cpp-lite-1.0/simpleapi/include", f"{ZT}/ext"]
+ENET =[f"third_party/enet/{f}.c" for f in ("callbacks", "compress", "host", "list", "packet", "peer", "protocol", "unix")]
+ENET_DEFS = ["-DHAS_FCNTL=1", "-DHAS_POLL=1", "-DHAS_GETADDRINFO=1", "-DHAS_GETNAMEINFO=1", "-DHAS_INET_PTON=1",
+             "-DHAS_INET_NTOP=1", "-DHAS_MSGHDR_FLAGS=1", "-DHAS_SOCKLEN_T=1"]
+
+
+def glob(base, *patterns):
+    out = []
+    for p in patterns:
+        out += sorted(str(x.relative_to(ROOT)).replace("\\", "/") for x in (ROOT / base).glob(p))
+    return out
+
+
+def parse_depfile(text: str):
+    """Files of a make-style dependency file; handles 'E:/' drive colons and '\\ ' escaped spaces."""
+    text = text.replace("\\\r\n", " ").replace("\\\n", " ")
+    m = re.search(r":\s", text)  # the rule separator is a colon followed by whitespace
+    if not m:
+        return []
+    body, files, cur, i = text[m.end():], [], "", 0
+    while i < len(body):
+        c = body[i]
+        if c == "\\" and i + 1 < len(body) and body[i + 1] == " ":
+            cur += " "
+            i += 2
+            continue
+        if c.isspace():
+            if cur:
+                files.append(cur)
+                cur = ""
+        else:
+            cur += c
+        i += 1
+    if cur:
+        files.append(cur)
+    return files
+
+
+def needs_rebuild(obj: Path, dep: Path, src: Path, cmd: list) -> bool:
+    if not obj.exists() or not dep.exists():
+        return True
+    # the command of its last compile: a changed flag is a new object too (12.12, the PC's build: a define dropped from
+    # its flags stayed in the objects for 17 test builds, since neither their sources nor their headers changed)
+    stamp = obj.with_suffix(".flags")
+    if not stamp.exists() or stamp.read_text(encoding="utf-8") != " ".join(cmd):
+        return True
+    t = obj.stat().st_mtime
+    if src.stat().st_mtime > t:
+        return True
+    for f in parse_depfile(dep.read_text(errors="ignore")):
+        fp = Path(f) if Path(f).is_absolute() else ROOT / f
+        try:
+            if fp.stat().st_mtime > t:
+                return True
+        except OSError:
+            return True
+    return False
+
+
+# JPatch 1.11 inside libcoop.so (--jpatch): an APK without it gets it with the launcher's update of the mod
+JPATCH_CPP = "src/android/features/aml-compat/JPatch.cpp"
+
+
+def MOD_OF_OTHERS(out, sources):
+    return {"out": out, "sources": sources + ["third_party/aml/mod/logger.cpp"],
+            "includes": ["third_party/mods/common", "third_party/mods/sautils", "third_party/aml", "third_party/aml/mod"],
+            # as ndk-build builds them: no RTTI (SAUtils' interface has virtuals nobody defines), no exceptions
+            "defines": ["-DNDEBUG", "-fvisibility=default", "-fno-rtti", "-fno-exceptions"], "libs": ["-llog", "-ldl"],
+            "ldflags": ["-static-libstdc++", "-Wl,--exclude-libs,ALL"]}
+
+
+def targets():
+    return {
+        # The loader: plain C and libc only, see Loader.c. libVendor_mpg123.so is a dependency for the linker's sake
+        # (the game's mp3 functions are found through it), linked from a stub with the same name.
+        "loader": {"out": "libSACOOP_loader.so", "sources": glob("src/android-loader", "**/*.c"),
+                   "includes": ["src", "src/android-loader"], "defines": ["-DCOOP_ANDROID"],
+                   "libs": ["-Wl,--no-as-needed", "-lVendor_mpg123", "-Wl,--as-needed", "-llog", "-ldl", "-landroid"],
+                   "ldflags": ["-nostdlib++"], "stub": "libVendor_mpg123.so"},
+        # The server inside the mod (the phone hosts): the PC's src/server, built with its own include folders as on
+        # the PC; the mod reaches it by server/app/embed/Embed.h.
+        "mod": {"out": "libcoop.so",
+                "sources": glob("src/android", "**/*.cpp") + glob("src/server", "**/*.cpp") + COMMON + ENET
+                           + glob(f"{ZT}/node", "*.cpp") + [f"{ZT}/osdep/OSUtils.cpp"],
+                "includes": ["src", "src/android", "third_party/aml", "third_party/enet/include", f"{ZT}/include", ZT],
+                "includes_for": {"src/server/": ["src", "src/server", "third_party/enet/include", f"{ZT}/include", ZT],
+                                 f"{ZT}/": ZT_INC,
+                                 JPATCH_CPP: ["src", "src/android", "src/android-loader", "third_party/aml"]},
+                "defines": ["-DCOOP_ANDROID"] + ENET_DEFS,
+                # libc++ is linked in and its symbols stay hidden: only AML's entry points are exported
+                # --no-undefined: a symbol of ours declared and never defined failed only at dlopen on the phone (23.11)
+                "libs": ["-llog", "-ldl", "-lm", "-lOpenSLES"],
+                "ldflags": ["-static-libstdc++", "-Wl,--exclude-libs,ALL", "-Wl,--no-undefined"]},
+        # The launcher's C++ (src/android-launcher/jni, 12.12): the open games' request key and the host's sealed answer
+        # by common/api/lobby, the network check (UPnP, STUN, a ZeroTier node) and the titles of saves, as the PC
+        # launcher's; JNI for com.sacoop.launcher.Native, nothing of the game or AML
+        "launcher": {"out": "libsacooplauncher.so",
+                     "sources": ["src/android-launcher/jni/Launcher.cpp", "src/common/api/lobby/Lobby.cpp",
+                                 "src/common/lib/crypto/Crypto.cpp", "src/common/lib/util/Util.cpp",
+                                 "src/common/lib/log/Log.cpp", "src/common/lib/save/SaveTitle.cpp",
+                                 "src/common/api/nat-traversal/NatTraversal.cpp",
+                                 "src/common/api/nat-traversal/ZtLink.cpp"]
+                                + glob(f"{ZT}/node", "*.cpp") + [f"{ZT}/osdep/OSUtils.cpp"],
+                     "includes": ["src", f"{ZT}/include", ZT], "includes_for": {f"{ZT}/": ZT_INC},
+                     "defines": ["-DCOOP_ANDROID"], "libs": ["-llog", "-ldl", "-lm"],
+                     "ldflags": ["-static-libstdc++", "-Wl,--exclude-libs,ALL", "-Wl,--no-undefined"]},
+        # Other authors' AML mods fitted to 2.11.311 (third_party/mods): AML finds their entry points by name, so the
+        # default visibility; the file names are theirs for 64-bit, the loader puts ours in place of theirs
+        "moresettings": MOD_OF_OTHERS("libMoreSettings64.so", ["third_party/mods/moresettings/main.cpp"]),
+        "gps": MOD_OF_OTHERS("libGPS64.so", ["third_party/mods/gps/main.cpp", "third_party/aml/mod/config.cpp"]),
+        "sautils": MOD_OF_OTHERS("libSAUtils64.so", ["third_party/mods/sautils/main.cpp",
+                                                     "third_party/mods/sautils/sautils_2_10_x64.cpp",
+                                                     "third_party/mods/sautils/sa_scripting.cpp"]),
+    }
+
+
+def make_stub(name, soname=None):
+    """An empty library in build/android/stub: a link-time stand-in, or the patcher's replacement of libPDALIFE.so."""
+    stubdir = OUT / "stub"
+    stubdir.mkdir(parents=True, exist_ok=True)
+    stub_c = stubdir / "stub.c"
+    stub_c.write_text("/* empty: see tools/build_android.py */\n")
+    cmd = [str(CC), TARGET, "-shared", "-nostdlib", "-Wl,-z,max-page-size=16384", str(stub_c), "-o", str(stubdir / name)]
+    if soname:
+        cmd.insert(4, f"-Wl,-soname,{soname}")
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        print(r.stdout + r.stderr)
+    return stubdir if r.returncode == 0 else None
+
+
+def compile_one(src, obj, cmd):
+    obj.parent.mkdir(parents=True, exist_ok=True)
+    stamp = obj.with_suffix(".flags")
+    stamp.unlink(missing_ok=True)
+    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    if r.returncode == 0:
+        stamp.write_text(" ".join(cmd), encoding="utf-8")
+    return src, r.returncode, (r.stdout + r.stderr).strip()
+
+
+def build_target(name, t, debug, pool, variant=None):
+    opt = ["-O0", "-g"] if debug else ["-O2", "-g"]
+    base = [TARGET, "-fPIC", "-fvisibility=hidden", "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing"]
+    base += opt + t["defines"]
+    objdir = OUT / ("debug" if debug else "release") / "obj" / name
+    jobs, objs = [], []
+    for src in t["sources"]:
+        is_c = src.endswith(".c")
+        obj = objdir / (re.sub(r"[\\/:\s]+", "_", src).rsplit(".", 1)[0] + ".o")
+        objs.append(obj)
+        own = not src.startswith("third_party/")
+        includes = next((inc for prefix, inc in t.get("includes_for", {}).items() if src.startswith(prefix)), t["includes"])
+        cmd = [str(CC if is_c else CXX)] + base + [f"-I{ROOT / i}" for i in includes]
+        if src == JPATCH_CPP and t.get("jpatch"):
+            cmd.append(f'-DCOOP_JPATCH="{t["jpatch"]}"')
+        cmd += (["-std=c11"] if is_c else ["-std=c++20"]) + (WARN if own else ["-w"])
+        cmd += ["-MMD", "-MF", str(obj.with_suffix(".d")), "-c", str(ROOT / src), "-o", str(obj)]
+        if needs_rebuild(obj, obj.with_suffix(".d"), ROOT / src, cmd):
+            jobs.append(pool.submit(compile_one, src, obj, cmd))
+    ok = True
+    for j in jobs:
+        src, rc, out = j.result()
+        print(f"  [{name}] {src} {'ok' if rc == 0 else 'FAILED'}")
+        if out:
+            print(out)
+        ok &= rc == 0
+    if not ok:
+        return False
+
+    bindir = OUT / (variant or ("debug" if debug else "release")) / "bin"
+    bindir.mkdir(parents=True, exist_ok=True)
+    libdirs = []
+    if t.get("stub"):  # an empty library that only gives the loader its DT_NEEDED entry
+        stubdir = make_stub(t["stub"], t["stub"])
+        if not stubdir:
+            return False
+        libdirs.append(f"-L{stubdir}")
+    dbg = bindir / (t["out"] + ".dbg")
+    cmd = [str(CXX), TARGET] + LINK + t["ldflags"] + [f"-Wl,-soname,{t['out']}", "-o", str(dbg)]
+    cmd += [str(o) for o in objs] + libdirs + t["libs"]
+    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    if r.returncode != 0:
+        print(r.stdout + r.stderr)
+        print(f"  [{name}] link FAILED")
+        return False
+    out = bindir / t["out"]
+    r = subprocess.run([str(STRIP), "--strip-unneeded", str(dbg), "-o", str(out)], capture_output=True, text=True)
+    if r.returncode != 0:
+        print(r.stdout + r.stderr)
+        return False
+    print(f"  [{name}] -> {out.relative_to(ROOT)} ({out.stat().st_size} bytes)")
+    return True
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("what", nargs="*", default=[])
+    ap.add_argument("--debug", action="store_true")
+    ap.add_argument("--clean", action="store_true")
+    ap.add_argument("--with", dest="extra", help="a folder of test sources for the mod: the output goes to build/test/bin")
+    ap.add_argument("--jpatch", help="the folder with libJPatch64.so 1.11 and its LICENSE for the mod to carry (a release's)")
+    args = ap.parse_args()
+    if args.clean:
+        shutil.rmtree(OUT, ignore_errors=True)
+        print("cleaned")
+        return 0
+    if not CXX.exists():
+        print(f"NDK not found: {CXX}")
+        return 1
+    all_t = targets()
+    if args.jpatch:
+        folder = Path(args.jpatch).resolve()
+        if hashlib.sha256((folder / "libJPatch64.so").read_bytes()).hexdigest() != JPATCH_SHA256 or not (folder / "LICENSE").is_file():
+            sys.exit(f"not JPatch 1.11 with its LICENSE: {folder}")
+        all_t["mod"]["jpatch"] = folder.as_posix()
+    if args.extra:  # its objects sit beside the others (same flags), only the libraries go elsewhere
+        extra = Path(args.extra)
+        all_t["mod"]["sources"] += [str(f) for f in sorted(extra.rglob("*.cpp"))]
+    ok = make_stub("libempty.so") is not None
+    with futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+        for name in args.what or list(all_t):
+            ok &= build_target(name, all_t[name], args.debug, pool, "test" if args.extra else None)
+    print("BUILD OK" if ok else "BUILD FAILED")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+=== Protocol.h e Version.h ===
+#pragma once
+// SA:COOP network protocol. See docs/PROTOCOL.md.
+//
+// Every ENet packet starts with a one-byte message id.
+//  * ids < 64  — service messages, handled by the server itself;
+//  * ids >= 64 — game messages: the client sends [id][payload], the server relays them to the other
+//    players as [id][u8 senderId][payload]. The server never parses game payloads.
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "common/lib/buffer/Buffer.h"
+
+namespace coop::proto {
+
+constexpr int kMaxPlayers = 4;  // the host chooses 2 to 4 creating the game (the copies take turns in CWorld::Players[1])
+constexpr uint8_t kServerId = 255;
+constexpr size_t kMaxChatLen = 160;
+constexpr size_t kWorldChunk = 16 * 1024;
+// ENet's disconnect data: 1 from a client that leaves (not a timeout), 2 from a server that stops (since 0.3.6: its
+// partners do not try to come back). Older ends send 0 and 1 and read nothing more into it.
+constexpr uint32_t kByeLeaving = 1, kByeServerStops = 2;
+
+enum Channel : uint8_t {
+    CH_RELIABLE = 0,  // ordered, reliable: events
+    CH_STATE = 1,     // unreliable sequenced: positions/states
+    CH_VOICE = 2,     // unreliable: voice frames
+    CH_BULK = 3,      // ordered, reliable: file transfers (save game)
+    CH_COUNT = 4,
+};
+
+enum MsgId : uint8_t {
+    // ---- client -> server ----
+    C_HELLO = 1,             // plain first: the key exchange's (api/net/Kex.h); sealed after S_KEX: the Hello
+    C_CHAT = 2,              // str text (may be a /command)
+    C_PROFILE_SAVE = 3,      // bytes profile (opaque for the server), u32 game (from the S_PROFILE it started from)
+    C_WORLD_BEGIN = 4,       // host uploads its save: u32 size, u32 crc, str label
+    C_WORLD_CHUNK = 5,       // u32 offset, bytes
+    C_WORLD_END = 6,
+    C_WORLD_REQUEST = 7,     // ask the server to send the current world save
+    C_STATUS = 8,            // u8 ClientStatus
+    C_WORLD_KEEP = 9,        // host: a fresh snapshot is impossible now (mission), send the stored world
+    C_WORLD_NEWGAME = 10,    // host: it plays a new game's prologue (no save of it can exist yet)
+    C_WORLD_FOLLOW = 11,     // host: the prologue is over but cannot be saved yet: partners follow in a new game
+    C_GAME_ID = 12,          // host: u32 game it plays (0 = unknown save): the partners' profiles are per game
+
+    // ---- server -> client ----
+    S_WELCOME = 20,          // see Welcome
+    S_REJECT = 21,           // str reason, str reasonEn (the same in English; empty when there is nothing to translate)
+    S_PLAYER_JOIN = 22,      // u8 id, str name, u8 isHost
+    S_PLAYER_LEAVE = 23,     // u8 id, u8 reason
+    S_CHAT = 24,             // u8 fromId (255 = server), u32 rgba, str text, str textEn (the server's own texts)
+    S_PROFILE = 25,          // bytes profile (empty when the player is new), u32 game it belongs to
+    S_WORLD_BEGIN = 26,      // u32 size, u32 crc, str label
+    S_WORLD_CHUNK = 27,      // u32 offset, bytes
+    S_WORLD_END = 28,
+    S_WORLD_NONE = 29,       // the host has not uploaded a save yet
+    S_HOST_CHANGED = 30,     // u8 newHostId
+    S_PINGS = 31,            // u8 count, {u8 id, u16 ping}
+    S_KICKED = 32,           // str reason, str reasonEn
+    S_WORLD_WANTED = 33,     // to the host: a partner needs the world, please upload a fresh snapshot
+    S_INVITE = 34,           // str invite code for internet play (when the server learned its public address)
+    S_WORLD_NEWGAME = 35,    // to a partner: start a new game and join the host where the prologue left it
+    S_WORLD_WAIT = 36,       // to a partner: the host plays a new game's prologue, keep waiting
+    S_KEX = 37,              // the server's half of the connection's key exchange (api/net/Kex.h, protocol 68), plain
+
+    // ---- relayed game messages (client <-> client) ----
+    G_FIRST = 64,
+    G_PLAYER_ONFOOT = 64,     // unreliable
+    G_PLAYER_DRIVER = 65,     // unreliable
+    G_PLAYER_PASSENGER = 66,  // unreliable
+    G_PLAYER_AIM = 67,        // reliable, partner -> host: u16 the person its player aims at (0 none), for the story mission
+    G_PLAYER_SPAWN = 68,      // reliable: (re)spawn, model, interior
+    G_PLAYER_DEATH = 69,      // reliable: i16 the default group's animation the sender's player fell with (its copies die so)
+    G_PLAYER_LOOK = 70,       // reliable: clothes, fat, muscle, u16 model, the special character's name (290-299) or the
+                              // own skin's (coop\skins, up to 64 bytes: the model is its number in the sender's game),
+                              // u8 fighting style, u8 its moves
+    G_PLAYER_STATS = 71,      // reliable: stats affecting the remote ped (skills, stamina, fight style)
+    G_PLAYER_WEAPONS = 72,    // reliable: weapon inventory
+    G_BULLET = 73,            // unreliable: the bullets the sender's player fired from a vehicle this frame, drawn on its copy
+                              // unless the copy fired itself (a drive-by mod, #76, Shots.cpp): u8 n, n x (vec3 from, vec3 to,
+                              // u8 weapon)
+    G_DAMAGE = 74,            // damage event addressed to the owner of the victim
+    G_EXPLOSION = 75,         // reliable: a blast went off (creator kind and id, type, position...), see Fire.cpp
+    G_PROJECTILE = 76,        // reliable: a grenade, a rocket... was thrown (creator, weapon, position, speed, target)
+    G_PLAYER_ENTER_CAR = 77,
+    G_PLAYER_EXIT_CAR = 78,
+    G_PLAYER_ANIM = 79,       // reliable: one-shot animations (eating, drinking, gestures); op 5: an activity of a player's
+                              // own animation file, by the block's name (Anims.cpp)
+
+    G_VEH_CREATE = 80,
+    G_VEH_REMOVE = 81,        // reliable: u16 netId, u8 1: the copy of another player's car cleared it off its spot (kept by none)
+    G_VEH_SYNC = 82,          // unreliable
+    G_VEH_OWNER = 83,         // ownership change request/announce
+    G_VEH_STATUS = 84,        // reliable: damage, colours, mods, locks, siren
+    G_VEH_HANDOVER = 85,      // reliable: u16 netId, u8 to: the owner gives its car away (its peds go before it)
+    G_VEH_SCRIPT_FREE = 86,   // reliable: u16 netId: a script of this game let go of its car (a mirror here)
+    G_PED_CREATE = 90,
+    G_PED_REMOVE = 91,
+    G_PED_SYNC = 92,          // unreliable
+    G_PED_OWNER = 93,         // reliable: u16 netId, u8 to: the owner gives its ped away (the mirror becomes its own)
+    G_PED_STATUS = 94,        // reliable: death, weapon, task hints
+    G_RESYNC = 95,            // reliable: "my game (re)started", the others announce their vehicles and peds again
+    G_OBJ_CREATE = 100,       // reliable: an object of the host's mission (its last u8: 1 liftable, 2 in the host's hands,
+                              // 4 no collision, 8 locked onto, 16 main.scm's own, 32 a car knocks it away: G_OBJ_HOLD 7)
+    G_OBJ_REMOVE = 101,       // reliable: it is gone (or broke)
+    G_OBJ_SYNC = 102,         // unreliable: it moved (and the same flags byte, i8 its interior; attached to a vehicle, then
+                              // u16 that vehicle's model, vec3 its place, vec3 offset, vec3 angles, 4 x f32 quaternion)
+    G_PICKUP_EVENT = 103,     // reliable: a pickup was collected, a tag painted; host: the tags and collectibles as they are
+                              // (to a restarted partner), its mission's SET_TAG_STATUS_IN_AREA
+    G_PICKUP_CREATE = 104,    // reliable: a pickup appeared (loot, the host's mission)
+    G_OBJ_DAMAGE = 105,       // reliable: the partner hit a mirror object, its owner applies it
+    G_FIRE = 106,             // reliable: a fire started (a script's on a car marked) / went out
+    G_ZONE = 107,             // reliable: gang densities of a territory
+    G_CHEAT = 108,            // reliable: a cheat that changes the shared world
+    G_ENEX = 109,             // reliable: entrances the host's scripts opened or closed
+
+    G_WORLD_STATE = 110,      // time, weather, gravity... (host -> all)
+    G_WANTED = 111,
+
+    G_MISSION_START = 120,
+    G_MISSION_END = 121,      // str the mission's text key when it was passed (from 0.3.6.1 on, else nothing)
+    G_TEXT = 122,             // subtitles / help / big messages
+    G_BLIP = 123,             // add/update/remove radar blip
+    G_MARKER = 124,           // 3d markers, checkpoints, script spheres
+    G_ONSCREEN = 125,         // timers and counters
+    G_FADE = 126,
+    G_CUTSCENE = 127,         // load/start/finish/skip
+    G_SCRIPT_VARS = 128,      // story progress (script global variables)
+    G_MISSION_REWARD = 129,
+    G_TELEPORT = 130,         // teleport request/command
+    G_GAME_EVENT = 131,       // misc one-shot events (audio, widescreen, camera shake)
+    G_MISSION_WAIT = 132,     // the host stands in a mission marker and waits for the partner: u8 on, 5 x f32 its area when
+                              // on, u8 1 at a marker of its mission (not at a mission's start)
+    G_WAYPOINT = 133,         // reliable: the player's map waypoint (set or cleared)
+    G_PROPERTY = 134,         // reliable: the player bought a property (its index in main.scm)
+    G_HOST_SAVED = 135,       // reliable: the host saved its game, the partners save their profiles
+    G_TAKE_WHEEL = 188,       // reliable: u16 vehicle, u8 to (its driver): the sender's mission drives the sender's player in
+                              // that car (TASK_CAR_DRIVE_TO_COORD), the driver moves over to a free seat (Players.cpp)
+    G_STEALTH = 187,          // reliable: u8 victim, u8 the knife's animation group: our player knifed that player from
+                              // behind (a stealth kill, decided in the attacker's game), the victim's game plays its part;
+                              // victim 0xFE: a person, u8 its owner and u16 its net id follow
+    G_EXPORT = 186,           // reliable: the docks' export list (Exports.cpp): i8 the car of the list just delivered (-1: the host
+                              // says the list), i32 what it paid, bytes the list: stage, all done, 10 x delivered, 42 x imports
+    G_MISSION_FX = 185,       // reliable, host -> partner: an effect of the story mission's script: u8 op (1 make, 2 play, 3 stop, 4 play
+                              // and kill, 5 kill), i32 its handle there; make: u16 command, str name, u8 kind, u16 id of what it
+                              // sits on (1 car, 2 ped, 3 the host, 4 mission object), 6 x f32 place and direction, u8 flag
+    G_MISSION_ENV = 184,      // reliable, host -> partner: what the story mission changed in its game: u8 kind (1 Area 69's SAM
+                              // sites, 2 the carrier's, 3 darkness, 4 its player's fire damage, 5 the carrier's siren), i32, i32
+                              // the command's values; 6 a rope of the host's (a crane's, a winch's): i32 the holder's net id,
+                              // bit 16 a vehicle, the rope's type in bits 20-22, f32 its length (MissionRules)
+    G_HOST_LOADED = 183,      // reliable, again every 15 s: u32 this load of the host's game (a new number each load): the
+                              // partners take back the weapons they had at its save (Progress.cpp)
+    G_MISSION_WEAPON = 136,   // reliable: u8 op (1 give, 2 take), u8 weapon, i32 ammo (CJ's count after the change):
+                              // the host's mission armed its CJ
+    G_CHECKPOINTS = 137,      // reliable: the host's script checkpoints and spheres (u8 n, records)
+    G_WORLD_OBJ = 138,        // a map object broke or moved (u16 model, origin, stage, flags, weapon[, pose, speeds]);
+                              // reliable for changes, unreliable while it moves
+    G_GARAGE = 139,           // reliable: u8 op, u8 garage: the partner's cars into the host's safe house store
+                              // (u8 n, u16 net ids), the host has them (same, then u8 full, u8 to), bring the stored ones
+                              // out, they come out (u8 to, u8 n, the records)
+    G_VEH_CLEAR = 140,        // reliable: u8 n, u16 net ids: the host's mission cleared an area (CLEAR_AREA), the
+                              // owners delete these empty cars of theirs there
+    G_WATER_CANNON = 141,     // unreliable: u16 vehicle, the jet's offset from it and speed (a fire truck shoots water)
+    G_TRAIN = 142,            // a train of the sender's game (u8 op, u16 id; state: kind, track, direction, rails, speed,
+                              // pos, u32 the sender's clock), unreliable; gone: reliable; drive (unreliable) and enter
+                              // (reliable): the sender's player at the wheel of its copy of the train of player u8
+                              // (rails, speed)
+    G_MISSION_AUDIO = 143,    // reliable, host -> partner: u8 op, u8 slot of the mission's speech (load: i32 sample;
+                              // attach: u8 kind, u16 net id; position: vec3; play; clear)
+    G_GARAGE_DOOR = 144,      // reliable: u8 garage, u8 door of a shop garage (0 shut, 1 open, 2 none: the sender's
+                              // door follows ours)
+    G_PROP = 145,             // reliable: u8 op, u16 id of an object the sender's player or ped holds or carries
+                              // (state: model, holder, how it hangs, look, own animation; gone; hit: u8 its owner,
+                              // f32 damage, u8 weapon, the sender's shot at its copy of a joint range's target)
+    G_PED_SPEECH = 146,       // reliable: u8 player/ped/vehicle, u16 net id, the line it starts (context, bank, sound,
+                              // delay, volume, forced); a vehicle's: a police helicopter's or boat's loudspeaker
+    G_MISSION_POLICY = 147,   // reliable, host -> partner: the mission's police rules (u8 max wanted, u8 back-off bits,
+                              // f32 wanted multiplier), u8 city level (STAT_CITY_UNLOCKED), u8 1: its stars were cleared,
+                              // f32 density of people, f32 density of cars, u8 stars the mission set for CJ, bit 7 for no drop (0xFF: none now)
+    G_VEH_SCRIPT = 148,       // reliable, host -> the driver's game: the host's mission moved, turned or froze a car that
+                              // the other player drives (u16 car, u8 its owner, u16 command, its three parameters)
+    G_INTERIOR_POP = 149,     // reliable, host -> partner: i8 area, vec3 at: its game made that interior's people
+    G_MAP_EDIT = 150,         // reliable, host -> partner: u16 command, vec3, f32 radius, i32 model, i32 state or model: a
+                              // map edit of the host's mission (an object's collision or visibility, a building's model)
+    G_PHOTO = 151,            // reliable, partner -> host: u8 n, u16 peds, u8 m, u16 mission objects: the host's own that
+                              // the partner's camera took (their copies there), for the mission's photo checks
+    G_IPL = 152,              // reliable, host -> partner: u8 op (0 in, 1 out, 2 out when far), str name: a part of the
+                              // map the host's mission brings in or takes out (REQUEST_IPL / REMOVE_IPL...); op 3, u16 n,
+                              // n x (str name, u8 held in): every part's state by name after the partner's game (re)started
+                              // (older games drop op 3 as an unknown op)
+    G_HELI_SHOT = 153,        // reliable: u16 helicopter, vec3 gun from it, vec3 aimed at, u8 damage: a round of a police
+                              // helicopter of the sender's game
+    G_CONTACTS = 154,         // reliable, host -> partner: u8 n, the story's mission start points of the host's radar
+                              // (vec3, u8 sprite, u8 flags, u8 display, u32 colour, u16 size, i16 entrance)
+    G_GANG_WAR = 155,         // reliable: u8 fought: a gang war of the sender's game is being fought (sent on a change and
+                              // every 3 s while it is), u8 flags (host: 1 wars on, 2 the story holds them, 4 on a mission,
+                              // 8 a defence), u16 the district fought for (0xFFFF none)
+    G_SIDE = 156,             // reliable: u8 op (1 offer, 2 accept, 3 decline, 4 end, 5 leave, 6 pay, 7 drop, 8 resync, 9
+                              // loot, 10 taken, 11 alarm, 12 the host's marks and texts now are of a joint activity: money 1,
+                              // or no more: 0; 13 repair), u8 to (a player, 255 all), str name (the side activity's mission
+                              // script), i32 money (pay: a fare as it came, both ways while who joined a taxi job drives its
+                              // own; end: the rest it paid; taken: the thing's model); drop: vec3 the leader's courier ring
+                              // its package went into; resync: who joined is back from its own taxi job, the leader sends all
+                              // it shows again; loot: who joined a burglary put a thing into the van; taken: vec3 the place
+                              // of a house's thing the sender lifted; alarm: vec3 where the residents woke for the sender;
+                              // repair: money is the health Blood Ring's script gave the receiver's car in the sender's game
+    G_SCENE_CAM = 157,        // host -> partner, a scene of its story mission on the engine: u8 op 1 sample (state
+                              // channel): u8 scene, u8 shot, u32 host ms, vec3 camera, vec3 front, f32 fov, i8 area, u8
+                              // flags (1 wide, 2 control off); u8 op 2 end (reliable): u8 scene; u8 op 3 the
+                              // story's credits (reliable, from 0.3.6.1 on, older ones drop it): u8 1 roll, 0 over
+    G_TURF_WAR = 158,         // reliable: a gang war the partner's game fights: u8 op (1 start, 2 zone, 3 end, 4 stop), u16
+                              // zone info, then start: u16 navigation zone, u8 gang; zone: 16 zone bytes; end: u8 result
+    G_STAT_SYNC = 159,        // reliable: u8 full (0 changes, 1 all records: answer, 2 the answer), u8 n, n x {u16 stat,
+                              // u8 rule (1 add, 2 max, 3 min non-zero, 4 set: host -> partner), u32 value}
+    G_SIDE_DONE = 160,        // reliable: u8 n, n x {u16 global, i32 value}: side jobs and challenges done in the sender's
+                              // game (the receiver sets the flag and gives its reward)
+    G_BEAT = 161,             // reliable, host -> partner: a music minigame of its story mission: u8 op 1 lowrider (i16 track,
+                              // u8 kind, vec3 the host's car, f32 heading), 2 play, 3 stop, 5 dance (u8 streamed script,
+                              // vec3 spot, f32 heading, i16 track, f32[30] its five fixed cameras: x, y, z, then aim x, y, z)
+    G_BEAT_SCORE = 162,       // reliable, partner -> host: u8 op (1 joined, 2 points, 3 done), u8 kind, i32 beat, i32 points
+                              // (the lowrider: this beat's; the dance: its running total)
+    G_MISSION_IFP = 165,      // reliable, host -> partner: u8 1 the story mission loads an animation file (REQUEST_ANIMATION),
+                              // 0 lets it go; str its name: the partner keeps it in memory too, for its scenes' gestures
+    G_MISSION_FACE = 166,     // reliable, host -> partner: a scene's face talk: u8 kind (2 ped, 3 player), u16 id, i32 ms
+                              // (0: it stops)
+    G_CAR_DOOR = 167,         // reliable, host -> partner: the story mission's door command on a car: u16 car, u16 opcode
+                              // (OPEN_CAR_DOOR, CLOSE_ALL_CAR_DOORS, POP_CAR_DOOR, FIX_CAR_DOOR, OPEN_CAR_DOOR_A_BIT),
+                              // i32 door, i32 its other parameter (the bits of a float for OPEN_CAR_DOOR_A_BIT)
+    G_NOISE = 168,            // reliable, partner -> host: its own noise meter of "Home Invasion" is full
+    G_MISSION_HINT = 169,     // reliable, host -> partner: u8 1 show (0 take away) a help of the host's mission meant for the
+                              // partner's own doing, str its GXT key (the crate's load at the van)
+    G_MISSION_LOOK_AT = 170,  // reliable, host -> partner: a scene's head turn (TASK_LOOK_AT_CHAR): u8 kind (2 ped, 3 player),
+                              // u16 id of who looks, the same of whom, i32 ms
+    G_PED_NO_COLLIDE = 171,   // reliable, host -> partner: SET_CHAR_USES_COLLISION_CLOSEST_OBJECT_OF_TYPE of the story mission
+                              // on a shared person: u8 kind, u16 id, vec3 at, f32 radius, i32 model, u8 state
+    G_PED_ATTACH = 172,       // reliable, host -> partner: the story mission puts a shared person on a car (ATTACH_CHAR_TO_CAR):
+                              // u8 1 on (0 off), u8 kind, u16 id, u16 car, vec3 offset, i32 heading, f32 range, i32 weapon
+    G_MARK_COLOUR = 173,      // reliable: str the colour the sender chose for its own mark on the others' radar (white, red,
+                              // green, blue, yellow, RRGGBB; empty: the allies' blue), on a change and every 15 s
+    G_CONTEST = 174,          // reliable: a side activity as a contest: u8 op (1 call, 2 accept, 3 decline, 4 state, 5
+                              // cancel), u8 to (a player, 255 all), u8 activity, i32 variant (the race), the sender's run: u8
+                              // state (0 not started, 1 playing, 2 done), u8 ok, i32 value, i32 place; u8 why (decline, cancel)
+    G_POOL = 175,             // pool for two (POOL2's two-player mode across games, Pool.cpp): u8 op, u8 to; 1 start, 2 end,
+                              // 3 fail u8 (0 the owner's game started alone, 1 it left the table), 7 result u8 (0 owner won,
+                              // 1 the second player): reliable, each with its u8. 9 stake i32 (owner: its bet; second
+                              // player: less, all it has), reliable: the loser gives it to the winner. 4 view (owner:
+                              // camera vec3 src, vec3 front,
+                              // f32 fov; the opponent's place vec3, f32 heading, i16 block, i16 anim, f32 time, f32 speed, u16
+                              // flags; u8 turn, i8 area; the opponent's cue's own animation: i16 block, i16 anim, f32 time,
+                              // u16 flags; since 0.3.6.1, read only when there: the owner's own player's animation u32 its
+                              // IFP block's name's key, u32 its name's key, f32 time, f32 speed, its cue's u32, u32, f32
+                              // time; u8 1 the corner's cue ball is on the screen, f32 x, y the struck point on it, -1..1),
+                              // 5 objects (u8 n, n x u8 slot, u16 model, vec3, quat, u8 look: 1 shown, 2 the
+                              // opponent's cue, in the second player's hand, bits 2-7 its scale in 32nds, 0 for 1.0
+                              // from older games), 6 input (second player: its pad's 20 values i16, u8
+                              // joypad, f32 mouse x, y), 8 table (to 255: any game with a POOL2 of its own, u16 model, vec3,
+                              // quat: the others' table stands so): unreliable
+    G_TP_ASK = 176,           // reliable: /tp and /tphere as requests (Teleport.cpp): u8 op (1 may I come over, 2 come over to
+                              // me, 3 yes, 4 no), u8 to. The asker's game carries a yes out (/tphere: G_TELEPORT)
+    G_MONEY = 177,            // reliable: the players' money (F2, Money.cpp): u8 op; 1 what the sender has now, i32; 2 a gift,
+                              // u8 to, i32; 3 the gift came, u8 to (its giver), i32; 4 host -> partner: its share of what
+                              // Big Smoke's courier paid the host (Courier.cpp), u8 to, i32
+    G_WEAPON_GIFT = 178,      // reliable: a weapon as a gift (F2, WeaponGift.cpp): u8 op (1 give, 2 it came, 3 back: its slot
+                              // holds another weapon there, or a mod's weapon that game has not), u8 to, u8 weapon, i32
+                              // rounds, u16 weapon (0.3.6, #180: a mod's weapon past the parachute; the byte holds 0 past 255)
+    G_RADIO = 181,            // reliable, from a driver with players in its car (Radio.cpp): u16 vehicle, i8 station, u8 n,
+                              // n x {i32 track, i8 type, i8 index} queued, u8 track flags, i32 ms into the first, i32 its
+                              // length (no tracks: the radio off or the User Track Player)
+    G_EMOTE = 182,            // reliable: an emote for two (features/anims/Emotes.cpp): u8 op (1 shall we, 2 no, 3 go: the
+                              // sender stands in front of the other one and starts, 4 stop), u8 to, u16 the emote's number
+    G_RC = 180,               // reliable, Zero's missions for two (RcToys.cpp): u8 op; 1 host -> partners: u8 on, u16 the toy's
+                              // model (362, the minigun's: a turret), vec3 where, f32 heading, i8 area (its turret or toy is
+                              // on: the partner gets one); 2 any: u16 the net id of the sender's own toy (0: none), spared
+                              // without friendly fire and seen from (RemoteViewDistance)
+    G_RACE = 179,             // a race for two (Race.cpp), its owner -> the one who joined: u8 op, u8 to; 1 state (unreliable,
+                              // 4 a second): u8 place, u8 racers, u8 the owner's place, u8 lap, u8 laps, vec3 its next
+                              // checkpoint, vec3 the one after, u8 checkpoint type, f32 size; 2 done (reliable): u8 place,
+                              // u8 racers, u8 finished (0: the race ended first); 3 watch (to 255, unreliable, twice a
+                              // second): u8 the racer's place, u8 racers, for one riding with it or near it
+    G_MISSION_LOOK = 164,     // reliable, host -> partner: what the story mission put on its player, worn over the
+                              // partner's own look: u8 n, n x (u8 key index 0..27 of CPedClothesDesc, u32 key); 0: off
+    G_OBJ_HOLD = 163,         // reliable: the partner holds the copy of a host's mission object: u8 op (1 hold, 2 release,
+                              // 3 enter pressed, 4 deny: host -> partner, 5 on its toy's magnet, 6 its put down began,
+                              // 7 its car knocks it away: ten a second unreliable, the last one reliable, only of an
+                              // object flagged 32), u16 object, release: vec3 pos, quat rot; 7: vec3 pos, quat rot,
+                              // vec3 move and vec3 turn speed (the game's units), u8 still moving
+    G_HOST_VARS = 189,        // reliable, a host that plays on a phone (Welcome::phoneHost) and its partners: u8 op; 1 partner
+                              // -> host: send them; 2 host -> partners: u16 n, n x {u16 offset, i32 value}: its story's
+                              // variables by the offsets of the PC's main.scm (the phone pairs its mainv1.scm's with them),
+                              // values only, sent off its missions; the partner puts them over its own world's
+    G_KNOCK_OFF = 190,        // reliable, the game that runs a bike -> the player riding behind on it: u8 to, u16 vehicle,
+                              // vec3 the bike's move speed, vec3 its impact velocity, f32 damage intensity, f32 force,
+                              // u8 type, u8 direction: the CEventKnockOffBike that threw that player's copy off here; its
+                              // own game knocks its player off with the same one. A game with no handler for it (before
+                              // 28.11) gets off the bike as before: no new protocol version
+
+    G_VOICE = 200,            // unreliable: voice frame
+    G_LAST = 255,
+};
+
+inline bool IsRelayed(uint8_t id) { return id >= G_FIRST; }
+
+enum ClientStatus : uint8_t {
+    STATUS_MENU = 0,
+    STATUS_LOADING = 1,
+    STATUS_INGAME = 2,
+    STATUS_PAUSED = 3,
+};
+
+enum LeaveReason : uint8_t { LEAVE_QUIT = 0, LEAVE_TIMEOUT = 1, LEAVE_KICKED = 2 };
+
+struct Hello {
+    uint32_t protocol = 0;
+    std::string version;
+    std::string name;
+    std::string password;
+    // the game that started the server got this from it and is its host (--host-token); empty from everyone else. Up to
+    // 0.3.4 a flag asked for the role, and on a server with a reserved host any client had it while that player was away.
+    std::string hostToken;
+    uint32_t exeSize = 0;
+
+    void Write(Writer& w) const {
+        w.U32(protocol);
+        w.Str(version, 32);
+        w.Str(name, 64);
+        w.Str(password, 64);
+        w.Str(hostToken, 32);
+        w.U32(exeSize);
+    }
+    bool Read(Reader& r) {
+        protocol = r.U32();
+        version = r.Str(32);
+        name = r.Str(64);
+        password = r.Str(64);
+        hostToken = r.Str(32);
+        exeSize = r.U32();
+        return r.Ok();
+    }
+};
+
+struct PlayerEntry {
+    uint8_t id = 0;
+    std::string name;
+    bool isHost = false;
+};
+
+struct Welcome {
+    uint8_t yourId = 0;
+    uint8_t hostId = 0;
+    std::string serverName;
+    std::string motd, motdEn;
+    bool worldAvailable = false;
+    bool friendlyFire = false;  // the players can hurt each other (the host chose it creating the game)
+    bool partnerTeleport = true;  // the partners may use /tp and /tphere (the host's choice too)
+    bool sharedLife = false;      // a partner's death fails the host's story mission (the host's choice too)
+    bool partnerCheats = true;    // the partners' cheat codes work (the host's choice too; 0.3.3's servers send none)
+    // the host plays on a phone (the server runs inside its game): its world cannot come as a PC save, a partner plays
+    // its own with the host's story in it (G_HOST_VARS)
+    bool phoneHost = false;
+    std::vector<PlayerEntry> players;  // already connected players (excluding you)
+
+    void Write(Writer& w) const {
+        w.U8(yourId);
+        w.U8(hostId);
+        w.Str(serverName, 64);
+        w.Str(motd, 512);
+        w.Bool(worldAvailable);
+        w.U8((uint8_t)players.size());
+        for (auto& p : players) {
+            w.U8(p.id);
+            w.Str(p.name, 64);
+            w.Bool(p.isHost);
+        }
+        w.Str(motdEn, 512);
+        w.Bool(friendlyFire);
+        w.Bool(partnerTeleport);
+        w.Bool(sharedLife);
+        w.Bool(partnerCheats);
+        w.Bool(phoneHost);
+    }
+    bool Read(Reader& r) {
+        yourId = r.U8();
+        hostId = r.U8();
+        serverName = r.Str(64);
+        motd = r.Str(512);
+        worldAvailable = r.Bool();
+        uint8_t n = r.U8();
+        players.clear();
+        for (uint8_t i = 0; i < n && r.Ok(); ++i) {
+            PlayerEntry p;
+            p.id = r.U8();
+            p.name = r.Str(64);
+            p.isHost = r.Bool();
+            players.push_back(p);
+        }
+        motdEn = r.Str(512);
+        friendlyFire = r.Bool();
+        partnerTeleport = r.Bool();
+        sharedLife = r.Bool();
+        partnerCheats = r.Remaining() ? r.Bool() : true;
+        phoneHost = r.Remaining() ? r.Bool() : false;
+        return r.Ok();
+    }
+};
+
+}  // namespace coop::proto
+#pragma once
+
+#define COOP_NAME "SA:COOP"
+#define COOP_VERSION_STR "0.3.6.1"  // tools/build.py gives the version resource its numbers from this
+
+#if defined(__cplusplus) && !defined(RC_INVOKED)  // the resource compiler (VersionInfo.rc) and the phone's loader in C
+                                                  // read only the macros above
+#include <cstdint>
+
+namespace coop {
+// Bumped on any incompatible change of the network protocol.
+constexpr uint32_t kProtocolVersion = 68;  // 68: the key exchange and the sealing of the game (api/net/Kex.h)
+constexpr uint16_t kDefaultPort = 7788;
+// Size of gta_sa.exe 1.0 US (HOODLUM) — the only supported executable.
+constexpr uint32_t kSupportedExeSize = 14383616;
+}  // namespace coop
+#endif
+
+=== OCORRENCIAS DE LIMITES DE JOGADORES NO ANDROID ===
+src/android/pages/connect-menu/ConnectMenu.cpp:348:        if (!host::Start(cfg.maxPlayers)) {
+src/android/pages/connect-menu/ConnectMenu.cpp:845:        caption(cx, host ? Format(TR("Игроки: %d из %d", "Players: %d of %d"), (int)session.Peers().size(), Cfg().maxPlayers)
+src/android/pages/connect-menu/ConnectMenu.cpp:982:            if (int d = Selector(cx + cw * 0.76f, cy, cw * 0.24f, rowH, std::to_string(Cfg().maxPlayers)))
+src/android/pages/connect-menu/ConnectMenu.cpp:983:                Cfg().maxPlayers = 2 + (Cfg().maxPlayers - 2 + d + 3) % 3;
+src/android/pages/connect-menu/ConnectMenu.cpp:1039:            } else if (!host::Start(Cfg().maxPlayers)) {
+src/android/shared/net/Session.cpp:99:        h.protocol = kProtocolVersion;
+src/android/shared/game/Game.cpp:96:    static_assert(sizeof(void*) == 8, "the pool's fields are those of the arm64 build");
+src/android/shared/game/VarMap.cpp:19:    {396, 392}, {400, 396}, {408, 404}, {416, 412}, {424, 420}, {428, 424}, {432, 428}, {436, 432},
+src/android/shared/game/VarMap.cpp:20:    {440, 436}, {444, 440}, {448, 444}, {452, 448}, {456, 452}, {460, 456}, {464, 460}, {468, 464},
+src/android/shared/game/VarMap.cpp:21:    {472, 468}, {476, 472}, {480, 476}, {484, 480}, {492, 488}, {500, 496}, {504, 500}, {508, 504},
+src/android/shared/game/VarMap.cpp:108:    {3988, 3984}, {3992, 3988}, {3996, 3992}, {4000, 3996}, {4004, 4000}, {4008, 4004}, {4012, 4008}, {4016, 4012},
+src/android/shared/game/VarMap.cpp:109:    {4020, 4016}, {4024, 4020}, {4028, 4024}, {4032, 4028}, {4036, 4032}, {4040, 4036}, {4044, 4040}, {4048, 4044},
+src/android/shared/game/VarMap.cpp:110:    {4052, 4048}, {4056, 4052}, {4064, 4096}, {4068, 4100}, {4072, 4104}, {4076, 4108}, {4080, 4112}, {4084, 4116},
+src/android/shared/game/VarMap.cpp:111:    {4088, 4120}, {4092, 4124}, {4096, 4128}, {4100, 4132}, {4104, 4136}, {4108, 4140}, {4112, 4144}, {4116, 4148},
+src/android/shared/game/VarMap.cpp:113:    {4172, 4224}, {4176, 4240}, {4180, 4244}, {4184, 4248}, {4188, 4252}, {4192, 4256}, {4196, 4300}, {4200, 4304},
+src/android/shared/game/VarMap.cpp:114:    {4204, 4308}, {4208, 4312}, {4212, 4316}, {4216, 4320}, {4220, 4324}, {4224, 4328}, {4228, 4332}, {4232, 4336},
+src/android/shared/game/VarMap.cpp:115:    {4236, 4340}, {4240, 4344}, {4244, 4348}, {4248, 4352}, {4252, 4356}, {4256, 4360}, {4260, 4364}, {4264, 4368},
+src/android/shared/game/VarMap.cpp:116:    {4268, 4372}, {4272, 4376}, {4276, 4380}, {4280, 4384}, {4284, 4388}, {4288, 4392}, {4292, 4396}, {4296, 4400},
+src/android/shared/game/VarMap.cpp:117:    {4300, 4404}, {4304, 4408}, {4308, 4412}, {4312, 4416}, {4316, 4420}, {4320, 4424}, {4324, 4428}, {4328, 4432},
+src/android/shared/game/VarMap.cpp:118:    {4332, 4436}, {4336, 4440}, {4340, 4444}, {4344, 4448}, {4348, 4452}, {4352, 4456}, {4356, 4460}, {4360, 4464},
+src/android/shared/game/VarMap.cpp:119:    {4364, 4468}, {4368, 4472}, {4372, 4476}, {4376, 4480}, {4380, 4484}, {4384, 4488}, {4388, 4492}, {4392, 4496},
+src/android/shared/game/VarMap.cpp:120:    {4396, 4500}, {4400, 4504}, {4404, 4508}, {4408, 4512}, {4412, 4516}, {4416, 4520}, {4420, 4524}, {4424, 4528},
+src/android/shared/game/VarMap.cpp:121:    {4428, 4532}, {4432, 4536}, {4436, 4540}, {4440, 4544}, {4444, 4548}, {4448, 4552}, {4452, 4556}, {4456, 4560},
+src/android/shared/game/VarMap.cpp:122:    {4460, 4564}, {4464, 4568}, {4468, 4572}, {4476, 4580}, {4584, 4688}, {4592, 4696}, {4596, 4700}, {4600, 4704},
+src/android/shared/game/VarMap.cpp:123:    {4604, 4708}, {4620, 4716}, {4628, 4724}, {4636, 4732}, {4644, 4740}, {4652, 4748}, {4660, 4756}, {4724, 4820},
+src/android/shared/game/VarMap.cpp:124:    {4728, 4824}, {4732, 4828}, {4736, 4832}, {4740, 4836}, {4744, 4840}, {4748, 4844}, {4752, 4848}, {4760, 4856},
+src/android/shared/game/VarMap.cpp:125:    {4764, 4860}, {4768, 4864}, {4776, 4872}, {4812, 4908}, {4816, 4912}, {4820, 4916}, {4824, 4920}, {4828, 4924},
+src/android/shared/game/VarMap.cpp:126:    {4832, 4928}, {4836, 4932}, {4840, 4936}, {4844, 4940}, {4848, 4944}, {4868, 4964}, {4872, 4968}, {4876, 4972},
+src/android/shared/game/VarMap.cpp:780:    {34228, 39696}, {34232, 39700}, {34236, 39704}, {34240, 39708}, {34852, 40320}, {34856, 40324}, {34860, 40328}, {34864, 40332},
+src/android/shared/game/VarMap.cpp:781:    {34868, 40336}, {34872, 40340}, {34876, 40344}, {34880, 40348}, {34884, 40352}, {34888, 40356}, {34892, 40360}, {34900, 40368},
+src/android/shared/game/VarMap.cpp:782:    {34904, 40372}, {34908, 40376}, {34912, 40380}, {34916, 40384}, {34920, 40388}, {34924, 40392}, {34928, 40396}, {34932, 40400},
+src/android/shared/game/VarMap.cpp:783:    {34940, 40408}, {34944, 40412}, {34948, 40416}, {34952, 40420}, {34956, 40424}, {34960, 40428}, {34964, 40432}, {34972, 40440},
+src/android/shared/game/VarMap.cpp:784:    {34976, 40444}, {34980, 40448}, {34984, 40452}, {34988, 40456}, {35000, 40468}, {35004, 40472}, {35008, 40476}, {35012, 40480},
+src/android/shared/game/VarMap.cpp:785:    {35016, 40484}, {35020, 40488}, {35024, 40492}, {35028, 40496}, {35032, 40500}, {35048, 40512}, {35052, 40516}, {35056, 40520},
+src/android/shared/game/VarMap.cpp:786:    {35060, 40524}, {35064, 40528}, {35068, 40532}, {35072, 40536}, {35076, 40540}, {35080, 40544}, {35084, 40548}, {35088, 40552},
+src/android/shared/game/VarMap.cpp:787:    {35092, 40556}, {35096, 40560}, {35100, 40564}, {35104, 40568}, {35108, 40572}, {35112, 40576}, {35116, 40580}, {35120, 40584},
+src/android/shared/game/VarMap.cpp:788:    {35124, 40588}, {35132, 40596}, {35136, 40600}, {35140, 40604}, {35144, 40612}, {35148, 40616}, {35152, 40620}, {35156, 40624},
+src/android/shared/game/VarMap.cpp:789:    {35160, 40628}, {35164, 40632}, {35168, 40636}, {35172, 40640}, {35176, 40644}, {35180, 40648}, {35184, 40652}, {35188, 40656},
+src/android/shared/game/VarMap.cpp:790:    {35192, 40660}, {35196, 40664}, {35200, 40668}, {35204, 40672}, {35208, 40676}, {35212, 40680}, {35216, 40684}, {35220, 40688},
+src/android/shared/game/VarMap.cpp:791:    {35224, 40692}, {35228, 40696}, {35232, 40700}, {35236, 40704}, {35240, 40708}, {35244, 40712}, {35248, 40716}, {35252, 40720},
+src/android/shared/game/VarMap.cpp:792:    {35256, 40724}, {35260, 40728}, {35264, 40732}, {35268, 40736}, {35272, 40740}, {35276, 40744}, {35280, 40748}, {35284, 40752},
+src/android/shared/game/VarMap.cpp:793:    {35288, 40756}, {35292, 40760}, {35296, 40764}, {35300, 40768}, {35304, 40772}, {35308, 40776}, {35312, 40780}, {35316, 40784},
+src/android/shared/game/VarMap.cpp:794:    {35320, 40788}, {35324, 40792}, {35328, 40796}, {35332, 40800}, {35336, 40804}, {35340, 40808}, {35344, 40812}, {35348, 40816},
+src/android/shared/game/VarMap.cpp:795:    {35352, 40820}, {35356, 40824}, {35360, 40828}, {35364, 40832}, {35376, 40844}, {35380, 40848}, {35384, 40852}, {35388, 40856},
+src/android/shared/game/VarMap.cpp:796:    {35392, 40860}, {35396, 40864}, {35400, 40868}, {35404, 40872}, {35408, 40876}, {35412, 40880}, {35416, 40884}, {35420, 40888},
+src/android/shared/game/VarMap.cpp:797:    {35424, 40892}, {35428, 40896}, {35432, 40900}, {35436, 40904}, {35440, 40908}, {35444, 40912}, {35448, 40916}, {35452, 40920},
+src/android/shared/game/VarMap.cpp:798:    {35456, 40924}, {35460, 40928}, {35464, 40932}, {35472, 40940}, {35480, 40948}, {35488, 40956}, {35492, 40960}, {35496, 40964},
+src/android/shared/game/VarMap.cpp:799:    {35500, 40968}, {35504, 40972}, {35508, 40976}, {35512, 40980}, {35516, 40984}, {35520, 40988}, {35524, 40992}, {35528, 40996},
+src/android/shared/game/VarMap.cpp:800:    {35532, 41000}, {35536, 41004}, {35540, 41008}, {35544, 41012}, {35548, 41016}, {35552, 41020}, {35556, 41024}, {35560, 41028},
+src/android/shared/game/VarMap.cpp:801:    {35564, 41032}, {35568, 41036}, {35572, 41040}, {35576, 41044}, {35580, 41048}, {35584, 41052}, {35588, 41056}, {35592, 41060},
+src/android/shared/game/VarMap.cpp:802:    {35596, 41064}, {35600, 41068}, {35604, 41072}, {35608, 41076}, {35612, 41080}, {35616, 41084}, {35620, 41088}, {35624, 41092},
+src/android/shared/game/VarMap.cpp:803:    {35628, 41096}, {35632, 41100}, {35636, 41104}, {35640, 41108}, {35644, 41112}, {35648, 41116}, {35652, 41120}, {35656, 41124},
+src/android/shared/game/VarMap.cpp:804:    {35660, 41128}, {35664, 41132}, {35668, 41136}, {35672, 41140}, {35676, 41144}, {35680, 41148}, {35684, 41152}, {35688, 41156},
+src/android/shared/game/VarMap.cpp:805:    {35692, 41160}, {35696, 41164}, {35700, 41168}, {35704, 41172}, {35708, 41176}, {35712, 41180}, {35716, 41184}, {35720, 41188},
+src/android/shared/game/VarMap.cpp:806:    {35724, 41192}, {35728, 41196}, {35732, 41200}, {35736, 41204}, {35740, 41208}, {35744, 41212}, {35748, 41216}, {35752, 41220},
+src/android/shared/game/VarMap.cpp:807:    {35756, 41224}, {35760, 41228}, {35764, 41232}, {35768, 41236}, {35772, 41240}, {35776, 41244}, {35780, 41248}, {35784, 41252},
+src/android/shared/game/VarMap.cpp:808:    {35788, 41256}, {35792, 41260}, {35796, 41264}, {35800, 41268}, {35804, 41272}, {35808, 41276}, {35812, 41280}, {35820, 41328},
+src/android/shared/game/VarMap.cpp:809:    {35824, 41292}, {35828, 41288}, {35832, 41300}, {35836, 41304}, {35840, 41308}, {35844, 41312}, {35848, 41316}, {35852, 41320},
+src/android/shared/game/VarMap.cpp:810:    {35856, 41324}, {35860, 41296}, {35864, 41332}, {35872, 41340}, {35876, 41344}, {35880, 41348}, {35884, 41352}, {35888, 41356},
+src/android/shared/game/VarMap.cpp:811:    {35892, 41360}, {35896, 41364}, {35900, 41368}, {35904, 41372}, {35908, 41376}, {35912, 41380}, {35916, 41384}, {35920, 41388},
+src/android/shared/game/VarMap.cpp:812:    {35924, 41392}, {35928, 41396}, {35932, 41400}, {35936, 41404}, {35940, 41408}, {35944, 41412}, {35948, 41416}, {35952, 41420},
+src/android/shared/game/VarMap.cpp:813:    {35956, 41424}, {35960, 41428}, {35964, 41432}, {35968, 41436}, {35972, 41440}, {35976, 41444}, {35980, 41448}, {35984, 41452},
+src/android/shared/game/VarMap.cpp:814:    {35988, 41456}, {35992, 41460}, {35996, 41464}, {36000, 41468}, {36004, 41472}, {36008, 41476}, {36012, 41480}, {36016, 41484},
+src/android/shared/game/VarMap.cpp:815:    {36020, 41488}, {36024, 41492}, {36028, 41496}, {36032, 41500}, {36036, 41504}, {36040, 41508}, {36044, 41512}, {36048, 41516},
+src/android/shared/game/VarMap.cpp:816:    {36052, 41520}, {36056, 41524}, {36060, 41528}, {36064, 41532}, {36068, 41536}, {36072, 41540}, {36076, 41544}, {36080, 41548},
+src/android/shared/game/VarMap.cpp:817:    {36084, 41552}, {36088, 41556}, {36092, 41560}, {36096, 41564}, {36100, 41568}, {36104, 41572}, {36108, 41576}, {36112, 41580},
+src/android/shared/game/VarMap.cpp:818:    {36116, 41584}, {36120, 41588}, {36124, 41592}, {36128, 41596}, {36132, 41600}, {36136, 41604}, {36140, 41608}, {36144, 41612},
+src/android/shared/game/VarMap.cpp:819:    {36148, 41616}, {36152, 41620}, {36156, 41624}, {36160, 41628}, {36164, 41632}, {36168, 41636}, {36172, 41640}, {36176, 41644},
+src/android/shared/game/VarMap.cpp:820:    {36180, 41648}, {36184, 41652}, {36188, 41656}, {36192, 41660}, {36196, 41664}, {36200, 41668}, {36204, 41672}, {36208, 41676},
+src/android/shared/game/VarMap.cpp:821:    {36212, 41680}, {36256, 41692}, {36260, 41696}, {36264, 41700}, {36276, 41704}, {36280, 41708}, {36284, 41712}, {36288, 41716},
+src/android/shared/game/VarMap.cpp:822:    {36292, 41720}, {36296, 41724}, {36300, 41728}, {36304, 41732}, {36308, 41736}, {36312, 41740}, {36316, 41744}, {36320, 41748},
+src/android/shared/game/VarMap.cpp:823:    {36324, 41752}, {36328, 41756}, {36332, 41760}, {36336, 41764}, {36340, 41768}, {36344, 41772}, {36348, 41776}, {36352, 41780},
+src/android/shared/game/VarMap.cpp:824:    {36356, 41784}, {36360, 41788}, {36364, 41792}, {36368, 41796}, {36372, 41800}, {36376, 41804}, {36380, 41808}, {36384, 41812},
+src/android/shared/game/VarMap.cpp:825:    {36388, 41816}, {36392, 41820}, {36396, 41824}, {36400, 41828}, {36404, 41832}, {36408, 41836}, {36412, 41840}, {36416, 41844},
+src/android/shared/game/VarMap.cpp:826:    {36420, 41848}, {36424, 41852}, {36428, 41856}, {36432, 41860}, {36436, 41864}, {36440, 41868}, {36444, 41872}, {36448, 41876},
+src/android/shared/game/VarMap.cpp:827:    {36452, 41880}, {36456, 41884}, {36460, 41888}, {36464, 41892}, {36468, 41896}, {36472, 41900}, {36476, 41904}, {36480, 41908},
+src/android/shared/game/VarMap.cpp:828:    {36484, 41912}, {36488, 41916}, {36492, 41920}, {36496, 41924}, {36500, 41928}, {36504, 41932}, {36508, 41936}, {36512, 41940},
+src/android/shared/game/VarMap.cpp:829:    {36516, 41944}, {36520, 41948}, {36524, 41952}, {36528, 41956}, {36532, 41960}, {36536, 41964}, {36540, 41968}, {36544, 41972},
+src/android/shared/game/VarMap.cpp:830:    {36548, 41976}, {36552, 41980}, {36556, 41984}, {36560, 41988}, {36564, 41992}, {36568, 41996}, {36572, 42000}, {36576, 42004},
+src/android/shared/game/VarMap.cpp:831:    {36580, 42008}, {36584, 42012}, {36588, 42016}, {36592, 42020}, {36596, 42024}, {36600, 42028}, {36604, 42032}, {36608, 42036},
+src/android/shared/game/VarMap.cpp:832:    {36612, 42040}, {36616, 42044}, {36620, 42048}, {36624, 42052}, {36628, 42056}, {36632, 42060}, {36636, 42064}, {36640, 42068},
+src/android/shared/game/VarMap.cpp:833:    {36644, 42072}, {36648, 42076}, {36652, 42080}, {36656, 42084}, {36660, 42088}, {36664, 42092}, {36668, 42096}, {36672, 42100},
+src/android/shared/game/VarMap.cpp:834:    {36676, 42104}, {36680, 42108}, {36684, 42112}, {36688, 42116}, {36692, 42120}, {36696, 42124}, {36700, 42128}, {36704, 42132},
+src/android/shared/game/VarMap.cpp:835:    {36708, 42136}, {36712, 42140}, {36716, 42144}, {36720, 42148}, {36724, 42152}, {36728, 42156}, {36732, 42160}, {36736, 42164},
+src/android/shared/game/VarMap.cpp:836:    {36740, 42168}, {36744, 42172}, {36748, 42176}, {36752, 42180}, {36756, 42184}, {36760, 42188}, {36764, 42192}, {36768, 42196},
+src/android/shared/game/VarMap.cpp:837:    {36772, 42200}, {36776, 42204}, {36780, 42208}, {36784, 42212}, {36788, 42216}, {36792, 42220}, {36796, 42224}, {36800, 42228},
+src/android/shared/game/VarMap.cpp:838:    {36804, 42232}, {36808, 42236}, {36812, 42240}, {36816, 42244}, {36820, 42248}, {36824, 42252}, {36828, 42256}, {36864, 42292},
+src/android/shared/game/VarMap.cpp:839:    {36876, 42304}, {36880, 42308}, {36884, 42312}, {36888, 42316}, {36892, 42320}, {36896, 42324}, {36900, 42328}, {36904, 42332},
+src/android/shared/game/VarMap.cpp:840:    {36908, 42336}, {36912, 42340}, {36916, 42344}, {36920, 42348}, {36924, 42352}, {36928, 42356}, {36932, 42360}, {36936, 42364},
+src/android/shared/game/VarMap.cpp:841:    {36940, 42368}, {36944, 42372}, {36948, 42376}, {36952, 42380}, {36956, 42384}, {36960, 42388}, {36964, 42392}, {36968, 42396},
+src/android/shared/game/VarMap.cpp:842:    {36972, 42400}, {36976, 42404}, {36980, 42408}, {36984, 42412}, {36988, 42416}, {36992, 42420}, {36996, 42424}, {37000, 42428},
+src/android/shared/game/VarMap.cpp:843:    {37004, 42432}, {37008, 42436}, {37012, 42440}, {37016, 42444}, {37020, 42448}, {37024, 42452}, {37028, 42456}, {37032, 42460},
+src/android/shared/game/VarMap.cpp:844:    {37036, 42464}, {37040, 42468}, {37044, 42472}, {37048, 42476}, {37052, 42480}, {37056, 42484}, {37060, 42488}, {37064, 42492},
+src/android/shared/game/VarMap.cpp:845:    {37068, 42496}, {37072, 42500}, {37076, 42504}, {37080, 42508}, {37084, 42512}, {37088, 42516}, {37092, 42520}, {37096, 42524},
+src/android/shared/game/VarMap.cpp:846:    {37100, 42528}, {37104, 42532}, {37108, 42536}, {37112, 42540}, {37116, 42544}, {37120, 42548}, {37124, 42552}, {37128, 42556},
+src/android/shared/game/VarMap.cpp:847:    {37132, 42560}, {37136, 42564}, {37160, 42588}, {37164, 42592}, {37168, 42596}, {37192, 42620}, {37196, 42624}, {37200, 42628},
+src/android/shared/game/VarMap.cpp:848:    {37204, 42632}, {37208, 42636}, {37212, 42640}, {37216, 42644}, {37220, 42648}, {37224, 42652}, {37228, 42656}, {37232, 42660},
+src/android/shared/game/VarMap.cpp:849:    {37236, 42664}, {37240, 42668}, {37244, 42672}, {37248, 42676}, {37252, 42680}, {37256, 42684}, {37260, 42688}, {37264, 42692},
+src/android/shared/game/VarMap.cpp:850:    {37268, 42696}, {37272, 42700}, {37276, 42704}, {37280, 42708}, {37284, 42712}, {37288, 42716}, {37292, 42720}, {37296, 42724},
+src/android/shared/game/VarMap.cpp:851:    {37300, 42728}, {37308, 42736}, {37312, 42740}, {37316, 42744}, {37320, 42748}, {37324, 42752}, {37328, 42756}, {37332, 42760},
+src/android/shared/game/VarMap.cpp:852:    {37336, 42764}, {37340, 42768}, {37344, 42772}, {37348, 42776}, {37352, 42780}, {37548, 42976}, {37552, 42980}, {37556, 42984},
+src/android/shared/game/VarMap.cpp:853:    {37560, 42988}, {37564, 42992}, {37568, 42996}, {37572, 43000}, {37576, 43004}, {37580, 43008}, {37584, 43012}, {37588, 43016},
+src/android/shared/game/VarMap.cpp:854:    {37592, 43020}, {37596, 43024}, {37600, 43028}, {37604, 43032}, {37608, 43036}, {37612, 43040}, {37616, 43044}, {37620, 43048},
+src/android/shared/game/VarMap.cpp:855:    {37624, 43052}, {37628, 43056}, {37632, 43060}, {37636, 43064}, {37640, 43068}, {37644, 43072}, {37648, 43076}, {37652, 43080},
+src/android/shared/game/VarMap.cpp:856:    {37656, 43084}, {37660, 43088}, {37664, 43092}, {37668, 43096}, {37672, 43100}, {37676, 43104}, {37680, 43108}, {37684, 43112},
+src/android/shared/game/VarMap.cpp:857:    {37688, 43116}, {37692, 43120}, {37696, 43124}, {37700, 43128}, {37704, 43132}, {37708, 43136}, {37712, 43140}, {37716, 43144},
+src/android/shared/game/VarMap.cpp:858:    {37720, 43148}, {37724, 43152}, {37728, 43156}, {37732, 43160}, {37736, 43164}, {37740, 43168}, {37752, 43180}, {37756, 43184},
+src/android/shared/game/VarMap.cpp:859:    {37760, 43188}, {37764, 43192}, {37768, 43196}, {37772, 43200}, {37776, 43204}, {37780, 43208}, {37784, 43212}, {37788, 43216},
+src/android/shared/game/VarMap.cpp:860:    {37792, 43220}, {37796, 43224}, {37800, 43228}, {37804, 43232}, {37816, 43244}, {37820, 43248}, {37824, 43252}, {37848, 43276},
+src/android/shared/game/VarMap.cpp:861:    {37852, 43280}, {37868, 43296}, {37872, 43300}, {37876, 43304}, {37880, 43308}, {37884, 43312}, {37888, 43316}, {37892, 43320},
+src/android/shared/game/VarMap.cpp:862:    {37896, 43324}, {37900, 43328}, {37904, 43332}, {37984, 43412}, {37988, 43416}, {37992, 43420}, {37996, 43424}, {38000, 43428},
+src/android/shared/game/VarMap.cpp:863:    {38004, 43432}, {38008, 43436}, {38012, 43440}, {38016, 43444}, {38020, 43448}, {38024, 43452}, {38028, 43456}, {38032, 43460},
+src/android/shared/game/VarMap.cpp:864:    {38036, 43464}, {38040, 43468}, {38044, 43472}, {38048, 43480}, {38052, 43484}, {38056, 43488}, {38060, 43492}, {38064, 43496},
+src/android/shared/game/VarMap.cpp:865:    {38068, 43500}, {38072, 43504}, {38076, 43508}, {38080, 43512}, {38084, 43516}, {38088, 43520}, {38092, 43524}, {38100, 43532},
+src/android/shared/game/VarMap.cpp:866:    {38104, 43536}, {38108, 43540}, {38112, 43544}, {38116, 43548}, {38132, 43564}, {38136, 43568}, {38140, 43572}, {38144, 43576},
+src/android/shared/game/VarMap.cpp:868:    {38208, 43640}, {38212, 43644}, {38216, 43648}, {38232, 43664}, {38248, 43680}, {38264, 43696}, {38280, 43712}, {38288, 43720},
+src/android/shared/game/VarMap.cpp:869:    {38292, 43724}, {38296, 43728}, {38300, 43732}, {38304, 43736}, {38308, 43740}, {38312, 43744}, {38316, 43748}, {38320, 43752},
+src/android/shared/game/VarMap.cpp:870:    {38324, 43756}, {38328, 43760}, {38332, 43764}, {38336, 43768}, {38340, 43772}, {38344, 43776}, {38348, 43780}, {38352, 43784},
+src/android/shared/game/VarMap.cpp:871:    {38356, 43788}, {38360, 43792}, {38364, 43796}, {38368, 43800}, {38372, 43804}, {38376, 43808}, {38380, 43812}, {38384, 43816},
+src/android/shared/game/VarMap.cpp:872:    {38388, 43820}, {38392, 43824}, {38396, 43828}, {38400, 43832}, {38404, 43836}, {38408, 43840}, {38412, 43844}, {38416, 43848},
+src/android/shared/game/VarMap.cpp:873:    {38420, 43852}, {38424, 43856}, {38428, 43860}, {38432, 43864}, {38436, 43868}, {38440, 43872}, {38444, 43876}, {38448, 43880},
+src/android/shared/game/VarMap.cpp:874:    {38452, 43884}, {38456, 43888}, {38460, 43892}, {38464, 43896}, {38468, 43900}, {38472, 43904}, {38476, 43908}, {38480, 43912},
+src/android/shared/game/VarMap.cpp:875:    {38484, 43916}, {38488, 43920}, {38492, 43924}, {38496, 43928}, {38500, 43932}, {38504, 43936}, {38508, 43940}, {38512, 43944},
+src/android/shared/game/VarMap.cpp:876:    {38516, 43948}, {38520, 43952}, {38524, 43956}, {38528, 43960}, {38532, 43964}, {38536, 43968}, {38540, 43972}, {38544, 43976},
+src/android/shared/game/VarMap.cpp:877:    {38548, 43980}, {38552, 43984}, {38556, 43988}, {38560, 43992}, {38564, 43996}, {38568, 44000}, {38572, 44004}, {38584, 44016},
+src/android/shared/game/VarMap.cpp:878:    {38588, 44020}, {38596, 44028}, {38600, 44032}, {38608, 44040}, {38612, 44044}, {38616, 44048}, {38620, 44052}, {38624, 44056},
+src/android/shared/game/VarMap.cpp:879:    {38628, 44060}, {38632, 44064}, {38636, 44068}, {38640, 44072}, {38644, 44076}, {38648, 44080}, {38652, 44084}, {38656, 44088},
+src/android/shared/game/VarMap.cpp:880:    {38660, 44092}, {38664, 44096}, {38668, 44100}, {38672, 44104}, {38676, 44108}, {38692, 44124}, {38708, 44140}, {38724, 44156},
+src/android/shared/game/VarMap.cpp:881:    {38740, 44172}, {38756, 44188}, {38772, 44204}, {38788, 44220}, {38804, 44236}, {38820, 44252}, {38824, 44256}, {38828, 44260},
+src/android/shared/game/VarMap.cpp:882:    {38832, 44264}, {38836, 44268}, {38840, 44272}, {38844, 44276}, {38848, 44280}, {38852, 44284}, {38856, 44288}, {38860, 44292},
+src/android/shared/game/VarMap.cpp:883:    {38864, 44296}, {38868, 44300}, {38872, 44304}, {38876, 44308}, {38880, 44312}, {38884, 44316}, {38888, 44320}, {38896, 44328},
+src/android/shared/game/VarMap.cpp:884:    {38900, 44332}, {38904, 44336}, {38908, 44340}, {38912, 44344}, {38916, 44348}, {38928, 44356}, {38932, 44360}, {38936, 44364},
+src/android/shared/game/VarMap.cpp:885:    {38940, 44368}, {38944, 44372}, {38952, 44380}, {38956, 44384}, {38960, 44388}, {38968, 44396}, {38976, 44404}, {38980, 44408},
+src/android/shared/game/VarMap.cpp:886:    {38984, 44412}, {38988, 44416}, {38992, 44420}, {39008, 44432}, {39012, 44436}, {39016, 44440}, {39032, 44456}, {39036, 44460},
+src/android/shared/game/VarMap.cpp:887:    {39040, 44464}, {39044, 44468}, {39048, 44472}, {39052, 44476}, {39056, 44480}, {39060, 44484}, {39064, 44488}, {39068, 44492},
+src/android/shared/game/VarMap.cpp:888:    {39072, 44496}, {39076, 44500}, {39080, 44504}, {39084, 44508}, {39088, 44512}, {39092, 44516}, {39096, 44520}, {39100, 44524},
+src/android/shared/game/VarMap.cpp:889:    {39104, 44528}, {39108, 44532}, {39112, 44536}, {39116, 44540}, {39120, 44544}, {39124, 44548}, {39128, 44552}, {39132, 44556},
+src/android/shared/game/VarMap.cpp:890:    {39136, 44560}, {39140, 44564}, {39144, 44568}, {39148, 44572}, {39152, 44576}, {39156, 44580}, {39160, 44584}, {39164, 44588},
+src/android/shared/game/VarMap.cpp:891:    {39168, 44592}, {39172, 44596}, {39176, 44600}, {39180, 44604}, {39184, 44608}, {39188, 44612}, {39192, 44616}, {39196, 44620},
+src/android/shared/game/VarMap.cpp:892:    {39208, 44624}, {39212, 44628}, {39216, 44632}, {39224, 44640}, {39232, 44648}, {39236, 44652}, {39240, 44656}, {39248, 44664},
+src/android/shared/game/VarMap.cpp:893:    {39252, 44668}, {39256, 44672}, {39260, 44676}, {39264, 44680}, {39280, 44696}, {39296, 44712}, {39312, 44728}, {39328, 44744},
+src/android/shared/game/VarMap.cpp:894:    {39344, 44760}, {39360, 44776}, {39376, 44792}, {39392, 44808}, {39408, 44824}, {39424, 44840}, {39440, 44856}, {39456, 44872},
+src/android/shared/game/VarMap.cpp:895:    {39472, 44888}, {39476, 44892}, {39480, 44896}, {39488, 44904}, {39492, 44908}, {39496, 44912}, {39500, 44916}, {39504, 44920},
+src/android/shared/game/VarMap.cpp:896:    {39508, 44924}, {39512, 44928}, {39516, 44932}, {39520, 44936}, {39524, 44940}, {39528, 44944}, {39532, 44948}, {39536, 44952},
+src/android/shared/game/VarMap.cpp:897:    {39540, 44956}, {39544, 44960}, {39548, 44964}, {39552, 44968}, {39556, 44972}, {39560, 44976}, {39564, 44980}, {39568, 44984},
+src/android/shared/game/VarMap.cpp:898:    {39572, 44988}, {39576, 44992}, {39580, 44996}, {39584, 45000}, {39588, 45004}, {39596, 45012}, {39604, 45020}, {39612, 45028},
+src/android/shared/game/VarMap.cpp:899:    {39620, 45036}, {39628, 45044}, {39636, 45052}, {39644, 45060}, {39652, 45068}, {39660, 45076}, {39668, 45084}, {39676, 45092},
+src/android/shared/game/VarMap.cpp:900:    {39684, 45100}, {39692, 45108}, {39700, 45116}, {39708, 45124}, {39716, 45132}, {39724, 45140}, {39732, 45148}, {39740, 45156},
+src/android/shared/game/VarMap.cpp:901:    {39748, 45164}, {39756, 45172}, {39764, 45180}, {39772, 45188}, {39780, 45196}, {39784, 45200}, {39788, 45204}, {39792, 45208},
+src/android/shared/game/VarMap.cpp:902:    {39796, 45212}, {39800, 45216}, {39804, 45220}, {39808, 45224}, {39812, 45228}, {39816, 45232}, {39820, 45236}, {39824, 45240},
+src/android/shared/game/VarMap.cpp:903:    {39828, 45244}, {39832, 45248}, {39836, 45252}, {39840, 45256}, {39844, 45260}, {39848, 45264}, {39852, 45268}, {39856, 45272},
+src/android/shared/game/VarMap.cpp:904:    {39860, 45276}, {39868, 45284}, {39872, 45288}, {39880, 45296}, {39884, 45300}, {39888, 45304}, {39892, 45308}, {39900, 45316},
+src/android/shared/game/VarMap.cpp:905:    {39904, 45320}, {39908, 45324}, {39912, 45328}, {39916, 45332}, {39928, 45344}, {39932, 45348}, {39936, 45352}, {39944, 45360},
+src/android/shared/game/VarMap.cpp:906:    {39948, 45364}, {39952, 45368}, {39960, 45376}, {39964, 45380}, {39968, 45384}, {39972, 45388}, {39976, 45392}, {39992, 45408},
+src/android/shared/game/VarMap.cpp:907:    {39996, 45412}, {40000, 45416}, {40004, 45420}, {40008, 45424}, {40012, 45428}, {40016, 45432}, {40020, 45436}, {40024, 45440},
+src/android/shared/game/VarMap.cpp:908:    {40028, 45444}, {40032, 45448}, {40036, 45452}, {40040, 45456}, {40044, 45460}, {40048, 45464}, {40052, 45468}, {40056, 45472},
+src/android/shared/game/VarMap.cpp:909:    {40060, 45476}, {40064, 45480}, {40068, 45484}, {40072, 45488}, {40076, 45492}, {40080, 45496}, {40084, 45500}, {40088, 45504},
+src/android/shared/game/VarMap.cpp:910:    {40092, 45508}, {40096, 45512}, {40100, 45516}, {40104, 45520}, {40108, 45524}, {40112, 45528}, {40116, 45532}, {40120, 45536},
+src/android/shared/game/VarMap.cpp:911:    {40124, 45540}, {40132, 45548}, {40136, 45552}, {40144, 45560}, {40156, 45572}, {40164, 45580}, {40172, 45584}, {40180, 45592},
+src/android/shared/game/VarMap.cpp:912:    {40184, 45596}, {40188, 45600}, {40196, 45608}, {40200, 45612}, {40204, 45616}, {40208, 45620}, {40212, 45624}, {40216, 45628},
+src/android/shared/game/VarMap.cpp:913:    {40220, 45632}, {40224, 45636}, {40228, 45640}, {40232, 45644}, {40236, 45648}, {40240, 45652}, {40244, 45656}, {40248, 45660},
+src/android/shared/game/VarMap.cpp:914:    {40252, 45664}, {40256, 45668}, {40260, 45672}, {40264, 45676}, {40268, 45680}, {40272, 45684}, {40276, 45688}, {40280, 45692},
+src/android/shared/game/VarMap.cpp:915:    {40284, 45696}, {40288, 45700}, {40292, 45704}, {40300, 45712}, {40304, 45716}, {40308, 45720}, {40312, 45724}, {40316, 45728},
+src/android/shared/game/VarMap.cpp:916:    {40320, 45732}, {40324, 45736}, {40328, 45740}, {40332, 45744}, {40336, 45748}, {40340, 45752}, {40344, 45756}, {40348, 45760},
+src/android/shared/game/VarMap.cpp:917:    {40352, 45764}, {40356, 45768}, {40360, 45772}, {40364, 45776}, {40368, 45780}, {40372, 45784}, {40376, 45788}, {40380, 45792},
+src/android/shared/game/VarMap.cpp:918:    {40384, 45796}, {40388, 45800}, {40392, 45804}, {40396, 45808}, {40400, 45812}, {40404, 45816}, {40408, 45820}, {40412, 45824},
+src/android/shared/game/VarMap.cpp:919:    {40416, 45828}, {40420, 45832}, {40424, 45836}, {40428, 45840}, {40432, 45844}, {40436, 45848}, {40440, 45852}, {40444, 45856},
+src/android/shared/game/VarMap.cpp:920:    {40448, 45860}, {40452, 45864}, {40456, 45868}, {40460, 45872}, {40464, 45876}, {40468, 45880}, {40472, 45884}, {40476, 45888},
+src/android/shared/game/VarMap.cpp:921:    {40480, 45892}, {40484, 45896}, {40488, 45900}, {40492, 45904}, {40496, 45908}, {40500, 45912}, {40504, 45916}, {40508, 45920},
+src/android/shared/game/VarMap.cpp:922:    {40512, 45924}, {40516, 45928}, {40520, 45932}, {40524, 45936}, {40528, 45940}, {40532, 45944}, {40536, 45948}, {40540, 45952},
+src/android/shared/game/VarMap.cpp:923:    {40544, 45956}, {40548, 45960}, {40552, 45964}, {40556, 45968}, {40560, 45972}, {40564, 45976}, {40568, 45980}, {40572, 45984},
+src/android/shared/game/VarMap.cpp:924:    {40576, 45988}, {40580, 45992}, {40584, 45996}, {40588, 46000}, {40592, 46004}, {40596, 46008}, {40600, 46012}, {40604, 46016},
+src/android/shared/game/VarMap.cpp:925:    {40608, 46020}, {40612, 46024}, {40616, 46028}, {40620, 46032}, {40624, 46036}, {40628, 46040}, {40632, 46044}, {40636, 46048},
+src/android/shared/game/VarMap.cpp:926:    {40640, 46052}, {40644, 46056}, {40648, 46060}, {40652, 46064}, {40656, 46068}, {40660, 46072}, {40664, 46076}, {40668, 46080},
+src/android/shared/game/VarMap.cpp:927:    {40672, 46084}, {40676, 46088}, {40680, 46092}, {40684, 46096}, {40688, 46100}, {40692, 46104}, {40696, 46108}, {40700, 46112},
+src/android/shared/game/VarMap.cpp:928:    {40704, 46116}, {40708, 46120}, {40712, 46124}, {40716, 46128}, {40720, 46132}, {40724, 46136}, {40728, 46140}, {40732, 46144},
+src/android/shared/game/VarMap.cpp:929:    {40736, 46148}, {40740, 46152}, {40744, 46156}, {40748, 46160}, {40752, 46164}, {40756, 46168}, {40760, 46172}, {40764, 46176},
+src/android/shared/game/VarMap.cpp:930:    {40768, 46180}, {40772, 46184}, {40776, 46188}, {40780, 46192}, {40784, 46196}, {40788, 46200}, {40792, 46204}, {40796, 46208},
+src/android/shared/game/VarMap.cpp:931:    {40800, 46212}, {40804, 46216}, {40812, 46224}, {40820, 46232}, {40824, 46236}, {40828, 46240}, {40832, 46244}, {40836, 46248},
+src/android/shared/game/VarMap.cpp:932:    {40840, 46252}, {40844, 46256}, {40848, 46260}, {40852, 46264}, {40856, 46268}, {40860, 46272}, {40864, 46276}, {40868, 46280},
+src/android/shared/game/VarMap.cpp:933:    {40872, 46284}, {40876, 46288}, {40880, 46292}, {40884, 46296}, {40888, 46300}, {40892, 46304}, {40896, 46308}, {40900, 46312},
+src/android/shared/game/VarMap.cpp:934:    {40904, 46316}, {40908, 46320}, {40912, 46324}, {40916, 46328}, {40920, 46332}, {40924, 46336}, {40928, 46340}, {40932, 46344},
+src/android/shared/game/VarMap.cpp:935:    {40936, 46348}, {40940, 46352}, {40944, 46356}, {40948, 46360}, {40952, 46364}, {40956, 46368}, {40960, 46372}, {40964, 46376},
+src/android/shared/game/VarMap.cpp:936:    {40968, 46380}, {40972, 46384}, {40976, 46388}, {40980, 46392}, {40984, 46396}, {40988, 46400}, {40992, 46404}, {40996, 46408},
+src/android/shared/game/VarMap.cpp:937:    {41000, 46412}, {41004, 46416}, {41008, 46420}, {41012, 46424}, {41016, 46428}, {41020, 46432}, {41024, 46436}, {41028, 46440},
+src/android/shared/game/VarMap.cpp:938:    {41032, 46444}, {41036, 46448}, {41040, 46452}, {41044, 46456}, {41048, 46460}, {41052, 46464}, {41056, 46468}, {41060, 46472},
+src/android/shared/game/VarMap.cpp:939:    {41064, 46476}, {41068, 46480}, {41072, 46484}, {41076, 46488}, {41080, 46492}, {41084, 46496}, {41088, 46500}, {41092, 46504},
+src/android/shared/game/VarMap.cpp:940:    {41096, 46508}, {41100, 46512}, {41104, 46516}, {41108, 46520}, {41112, 46524}, {41116, 46528}, {41120, 46532}, {41124, 46536},
+src/android/shared/game/VarMap.cpp:941:    {41128, 46540}, {41132, 46544}, {41136, 46548}, {41140, 46552}, {41144, 46556}, {41148, 46560}, {41152, 46564}, {41156, 46568},
+src/android/shared/game/VarMap.cpp:942:    {41160, 46572}, {41164, 46576}, {41168, 46580}, {41172, 46584}, {41176, 46588}, {41180, 46592}, {41184, 46596}, {41188, 46600},
+src/android/shared/game/VarMap.cpp:943:    {41192, 46604}, {41196, 46608}, {41200, 46612}, {41204, 46616}, {41208, 46620}, {41212, 46624}, {41216, 46628}, {41220, 46632},
+src/android/shared/game/VarMap.cpp:944:    {41224, 46636}, {41228, 46640}, {41232, 46644}, {41236, 46648}, {41240, 46652}, {41244, 46656}, {41248, 46660}, {41252, 46664},
+src/android/shared/game/VarMap.cpp:945:    {41256, 46668}, {41260, 46672}, {41264, 46676}, {41268, 46680}, {41272, 46684}, {41276, 46688}, {41280, 46692}, {41284, 46696},
+src/android/shared/game/VarMap.cpp:946:    {41288, 46700}, {41292, 46704}, {41296, 46708}, {41300, 46712}, {41304, 46716}, {41308, 46720}, {41312, 46724}, {41316, 46728},
+src/android/shared/game/VarMap.cpp:947:    {41320, 46732}, {41324, 46736}, {41328, 46740}, {41332, 46744}, {41336, 46748}, {41340, 46752}, {41344, 46756}, {41348, 46760},
+src/android/shared/game/VarMap.cpp:948:    {41352, 46764}, {41356, 46768}, {41360, 46772}, {41364, 46776}, {41368, 46780}, {41372, 46784}, {41376, 46788}, {41380, 46792},
+src/android/shared/game/VarMap.cpp:949:    {41384, 46796}, {41388, 46800}, {41392, 46804}, {41396, 46808}, {41400, 46812}, {41404, 46816}, {41408, 46820}, {41412, 46824},
+src/android/shared/game/VarMap.cpp:950:    {41416, 46828}, {41420, 46832}, {41424, 46836}, {41428, 46840}, {41432, 46844}, {41436, 46848}, {41440, 46852}, {41444, 46856},
+src/android/shared/game/VarMap.cpp:951:    {41448, 46860}, {41452, 46864}, {41456, 46868}, {41460, 46872}, {41464, 46876}, {41468, 46880}, {41472, 46884}, {41476, 46888},
+src/android/shared/game/VarMap.cpp:952:    {41480, 46892}, {41484, 46896}, {41488, 46900}, {41492, 46904}, {41496, 46908}, {41500, 46912}, {41504, 46916}, {41508, 46920},
+src/android/shared/game/VarMap.cpp:953:    {41512, 46924}, {41516, 46928}, {41520, 46932}, {41524, 46936}, {41528, 46940}, {41532, 46944}, {41536, 46948}, {41540, 46952},
+src/android/shared/game/VarMap.cpp:954:    {41544, 46956}, {41548, 46960}, {41552, 46964}, {41556, 46968}, {41560, 46972}, {41564, 46976}, {41568, 46980}, {41572, 46984},
+src/android/shared/game/VarMap.cpp:955:    {41576, 46988}, {41580, 46992}, {41584, 46996}, {41588, 47000}, {41592, 47004}, {41596, 47008}, {41600, 47012}, {41604, 47016},
+src/android/shared/game/VarMap.cpp:956:    {41608, 47020}, {41612, 47024}, {41616, 47028}, {41620, 47032}, {41624, 47036}, {41628, 47040}, {41632, 47044}, {41636, 47048},
+src/android/shared/game/VarMap.cpp:957:    {41640, 47052}, {41644, 47056}, {41648, 47060}, {41652, 47064}, {41656, 47068}, {41660, 47072}, {41664, 47076}, {41668, 47080},
+src/android/shared/game/VarMap.cpp:958:    {41680, 47084}, {41684, 47088}, {41688, 47092}, {41692, 47096}, {41700, 47104}, {41708, 47112}, {41712, 47116}, {41716, 47120},
+src/android/shared/game/VarMap.cpp:959:    {41720, 47124}, {41748, 47152}, {41752, 47156}, {41756, 47160}, {41760, 47164}, {41764, 47168}, {41768, 47172}, {41772, 47176},
+src/android/shared/game/VarMap.cpp:960:    {41776, 47180}, {41780, 47184}, {41784, 47188}, {41788, 47192}, {41792, 47196}, {41796, 47200}, {41800, 47204}, {41804, 47208},
+src/android/shared/game/VarMap.cpp:961:    {41808, 47212}, {41812, 47216}, {41816, 47220}, {41820, 47224}, {41824, 47228}, {41828, 47232}, {41832, 47236}, {41836, 47240},
+src/android/shared/game/VarMap.cpp:962:    {41840, 47244}, {41844, 47248}, {41848, 47252}, {41852, 47256}, {41856, 47260}, {41860, 47264}, {41864, 47268}, {41868, 47272},
+src/android/shared/game/VarMap.cpp:963:    {41872, 47276}, {41876, 47280}, {41880, 47284}, {41884, 47288}, {41888, 47292}, {41892, 47296}, {41896, 47300}, {41900, 47304},
+src/android/shared/game/VarMap.cpp:964:    {41904, 47308}, {41908, 47312}, {41912, 47316}, {41916, 47320}, {41920, 47324}, {41924, 47328}, {41928, 47332}, {41932, 47336},
+src/android/shared/game/VarMap.cpp:965:    {41936, 47340}, {41940, 47344}, {41944, 47348}, {41948, 47352}, {41952, 47356}, {41956, 47360}, {41960, 47364}, {41964, 47368},
+src/android/shared/game/VarMap.cpp:966:    {41968, 47372}, {41972, 47376}, {41976, 47380}, {41980, 47384}, {41984, 47388}, {41988, 47392}, {41992, 47396}, {41996, 47400},
+src/android/shared/game/VarMap.cpp:967:    {42000, 47404}, {42004, 47408}, {42008, 47412}, {42012, 47416}, {42016, 47420}, {42020, 47424}, {42024, 47428}, {42028, 47432},
+src/android/shared/game/VarMap.cpp:968:    {42032, 47436}, {42036, 47440}, {42040, 47444}, {42044, 47448}, {42048, 47452}, {42052, 47456}, {42056, 47460}, {42060, 47464},
+src/android/shared/game/VarMap.cpp:969:    {42096, 47500}, {42100, 47504}, {42104, 47508}, {42108, 47512}, {42112, 47516}, {42116, 47520}, {42120, 47524}, {42124, 47528},
+src/android/shared/game/VarMap.cpp:970:    {42128, 47532}, {42132, 47536}, {42136, 47540}, {42140, 47544}, {42144, 47548}, {42148, 47552}, {42152, 47556}, {42156, 47560},
+src/android/shared/game/VarMap.cpp:971:    {42160, 47564}, {42164, 47568}, {42168, 47572}, {42172, 47576}, {42176, 47580}, {42180, 47584}, {42184, 47588}, {42188, 47592},
+src/android/shared/game/VarMap.cpp:972:    {42192, 47596}, {42196, 47600}, {42200, 47604}, {42204, 47608}, {42208, 47612}, {42212, 47616}, {42216, 47620}, {42220, 47624},
+src/android/shared/game/VarMap.cpp:973:    {42224, 47628}, {42228, 47632}, {42236, 47640}, {42240, 47644}, {42244, 47648}, {42252, 47656}, {42256, 47660}, {42260, 47664},
+src/android/shared/game/VarMap.cpp:974:    {42268, 47672}, {42272, 47676}, {42276, 47680}, {42284, 47688}, {42288, 47692}, {42292, 47696}, {42300, 47704}, {42304, 47708},
+src/android/shared/game/VarMap.cpp:975:    {42308, 47712}, {42316, 47720}, {42320, 47724}, {42324, 47728}, {42332, 47736}, {42336, 47740}, {42340, 47744}, {42348, 47752},
+src/android/shared/game/VarMap.cpp:976:    {42352, 47756}, {42356, 47760}, {42364, 47768}, {42368, 47772}, {42372, 47776}, {42380, 47784}, {42384, 47788}, {42388, 47792},
+src/android/shared/game/VarMap.cpp:977:    {42396, 47800}, {42400, 47804}, {42404, 47808}, {42412, 47816}, {42416, 47820}, {42420, 47824}, {42428, 47832}, {42432, 47836},
+src/android/shared/game/VarMap.cpp:978:    {42436, 47840}, {42444, 47848}, {42448, 47852}, {42452, 47856}, {42460, 47864}, {42464, 47868}, {42468, 47872}, {42472, 47876},
+src/android/shared/game/VarMap.cpp:979:    {42476, 47880}, {42480, 47884}, {42484, 47888}, {42488, 47892}, {42492, 47896}, {42496, 47900}, {42500, 47904}, {42508, 47912},
+src/android/shared/game/VarMap.cpp:980:    {42512, 47916}, {42516, 47920}, {42524, 47928}, {42528, 47932}, {42532, 47936}, {42536, 47940}, {42540, 47944}, {42544, 47948},
+src/android/shared/game/VarMap.cpp:981:    {42548, 47952}, {42552, 47956}, {42556, 47960}, {42560, 47964}, {42564, 47968}, {42568, 47972}, {42572, 47976}, {42576, 47980},
+src/android/shared/game/VarMap.cpp:982:    {42580, 47984}, {42584, 47988}, {42588, 47992}, {42592, 47996}, {42596, 48000}, {42600, 48004}, {42604, 48008}, {42608, 48012},
+src/android/shared/game/VarMap.cpp:983:    {42612, 48016}, {42616, 48020}, {42620, 48024}, {42624, 48028}, {42628, 48032}, {42632, 48036}, {42636, 48040}, {42640, 48044},
+src/android/shared/game/VarMap.cpp:984:    {42644, 48048}, {42648, 48052}, {42652, 48056}, {42656, 48060}, {42660, 48064}, {42664, 48068}, {42668, 48072}, {42672, 48076},
+src/android/shared/game/VarMap.cpp:987:    {42852, 48256}, {42856, 48260}, {42864, 48268}, {42868, 48272}, {42872, 48276}, {42876, 48280}, {42880, 48284}, {42884, 48288},
+src/android/shared/game/VarMap.cpp:988:    {42888, 48292}, {42892, 48296}, {42896, 48300}, {42916, 48320}, {42920, 48324}, {42924, 48328}, {42928, 48332}, {42932, 48336},
+src/android/shared/game/VarMap.cpp:989:    {42936, 48340}, {42940, 48344}, {42944, 48348}, {42948, 48352}, {42960, 48364}, {42964, 48368}, {42972, 48376}, {42976, 48380},
+src/android/shared/game/VarMap.cpp:990:    {42980, 48384}, {43000, 48404}, {43008, 48412}, {43012, 48416}, {43020, 48424}, {43024, 48428}, {43028, 48432}, {43032, 48436},
+src/android/shared/game/VarMap.cpp:991:    {43036, 48440}, {43040, 48444}, {43044, 48448}, {43048, 48452}, {43052, 48456}, {43056, 48460}, {43060, 48464}, {43064, 48468},
+src/android/shared/game/VarMap.cpp:992:    {43068, 48472}, {43072, 48476}, {43076, 48480}, {43080, 48484}, {43084, 48488}, {43088, 48492}, {43092, 48496}, {43096, 48500},
+src/android/shared/game/VarMap.cpp:993:    {43100, 48504}, {43104, 48508}, {43108, 48512}, {43112, 48516}, {43116, 48520}, {43120, 48524}, {43124, 48528}, {43128, 48532},
+src/android/shared/game/VarMap.cpp:994:    {43132, 48536}, {43136, 48540}, {43140, 48544}, {43144, 48548}, {43148, 48552}, {43152, 48556}, {43156, 48560}, {43160, 48564},
+src/android/shared/game/VarMap.cpp:995:    {43164, 48568}, {43168, 48572}, {43172, 48576}, {43176, 48580}, {43180, 48584}, {43184, 48588}, {43188, 48592}, {43192, 48596},
+src/android/shared/game/VarMap.cpp:996:    {43196, 48600}, {43200, 48604}, {43204, 48608}, {43208, 48612}, {43212, 48616}, {43216, 48620}, {43220, 48624}, {43224, 48628},
+src/android/shared/game/VarMap.cpp:997:    {43228, 48632}, {43232, 48636}, {43236, 48640}, {43240, 48644}, {43244, 48648}, {43248, 48652}, {43252, 48656}, {43256, 48660},
+src/android/shared/game/VarMap.cpp:998:    {43260, 48664}, {43264, 48668}, {43268, 48672}, {43272, 48676}, {43276, 48680}, {43280, 48684}, {43284, 48688}, {43288, 48692},
+src/android/shared/game/VarMap.cpp:999:    {43292, 48696}, {43296, 48700}, {43300, 48704}, {43304, 48708}, {43308, 48712}, {43312, 48716}, {43316, 48720}, {43320, 48724},
+src/android/shared/game/VarMap.cpp:1000:    {43324, 48728}, {43328, 48732}, {43332, 48736}, {43336, 48740}, {43340, 48744}, {43344, 48748}, {43348, 48752}, {43352, 48756},
+src/android/shared/game/VarMap.cpp:1001:    {43356, 48760}, {43360, 48764}, {43364, 48768}, {43368, 48772}, {43372, 48776}, {43376, 48780}, {43380, 48784}, {43384, 48788},
+src/android/shared/game/VarMap.cpp:1002:    {43388, 48792}, {43392, 48796}, {43396, 48800}, {43400, 48804}, {43404, 48808}, {43408, 48812}, {43412, 48816}, {43416, 48820},
+src/android/shared/game/VarMap.cpp:1003:    {43420, 48824}, {43424, 48828}, {43428, 48832}, {43432, 48836}, {43436, 48840}, {43440, 48844}, {43444, 48848}, {43448, 48852},
+src/android/shared/game/VarMap.cpp:1004:    {43452, 48856}, {43456, 48860}, {43460, 48864}, {43464, 48868}, {43468, 48872}, {43472, 48876}, {43476, 48880}, {43480, 48884},
+src/android/shared/game/VarMap.cpp:1005:    {43484, 48888}, {43488, 48892}, {43492, 48896}, {43496, 48900}, {43500, 48904}, {43504, 48908}, {43508, 48912}, {43512, 48916},
+src/android/shared/game/VarMap.cpp:1006:    {43516, 48920}, {43520, 48924}, {43524, 48928}, {43528, 48932}, {43532, 48936}, {43536, 48940}, {43540, 48944}, {43544, 48948},
+src/android/shared/game/VarMap.cpp:1007:    {43548, 48952}, {43552, 48956}, {43556, 48960}, {43560, 48964}, {43564, 48968}, {43568, 48972}, {43572, 48976}, {43576, 48980},
+src/android/shared/game/VarMap.cpp:1008:    {43580, 48984}, {43584, 48988}, {43588, 48992}, {43592, 48996}, {43596, 49000}, {43600, 49004}, {43604, 49008}, {43608, 49012},
+src/android/shared/game/VarMap.cpp:1009:    {43612, 49016}, {43616, 49020}, {43620, 49024}, {43624, 49028}, {43628, 49032}, {43632, 49036}, {43636, 49040}, {43640, 49044},
+src/android/shared/game/VarMap.cpp:1010:    {43644, 49048}, {43648, 49052}, {43652, 49056}, {43656, 49060}, {43660, 49064}, {43664, 49068}, {43668, 49072}, {43672, 49076},
+src/android/shared/game/VarMap.cpp:1011:    {43676, 49080}, {43680, 49084}, {43684, 49088}, {43688, 49092}, {43692, 49096}, {43696, 49100}, {43700, 49104}, {43704, 49108},
+src/android/shared/game/VarMap.cpp:1012:    {43708, 49112}, {43712, 49116}, {43716, 49120}, {43720, 49124}, {43724, 49128}, {43728, 49132}, {43732, 49136}, {43740, 49144},
+src/android/shared/game/VarMap.cpp:1013:    {43744, 49148}, {43748, 49152}, {43752, 49156}, {43756, 49160}, {43760, 49164}, {43764, 49168}, {43768, 49172}, {43772, 49176},
+src/android/shared/game/Script.cpp:37:static_assert(sizeof(RunningScript) == 0x130);
+src/android/shared/game/Script.cpp:38:static_assert(offsetof(RunningScript, currentIP) == 0x20 && offsetof(RunningScript, locals) == 0x6C);
+src/android/shared/game/Script.cpp:39:static_assert(offsetof(RunningScript, condResult) == 0x115 && offsetof(RunningScript, isMission) == 0x12C);
+src/android/shared/config/Config.h:16:    int maxPlayers = 2;     // the phone hosts: how many play, 2 to 4
+src/android/shared/config/Config.cpp:56:        maxPlayers = ini.GetInt("server", "max_players", maxPlayers);
+src/android/shared/config/Config.cpp:79:    if (maxPlayers < 2 || maxPlayers > 4) maxPlayers = 2;
+src/android/shared/config/Config.cpp:101:    ini.SetInt("server", "max_players", maxPlayers);
+src/android/features/fire/Fire.cpp:266:        uint16_t id = sent != g_sent.end() ? sent->second.id : (uint16_t)(((net::Net().MyId() + 1) << 12) | (g_nextId++ & 0x0FFF));
+src/android/features/minigames/Minigames.cpp:72:// our place among the partners (the host left out): the right hand, behind, the left (the PC's PartnerSide)
+src/android/features/aboard/Aboard.cpp:526:    static const int kPickups[] = {422, 478, 495, 543, 554, 600, 605};
+src/android/features/props/Props.cpp:51:constexpr int kNodeBone[19] = {-1, 3, 5, 32, 22, 34, 24, 41, 51, 43, 53, 52, 42, 33, 23, 31, 21, 4, 8};
+src/android/features/host-world/StoryTable.h:35:    {"sweet", 69280, 447, 2, 451, 9},
+src/android/features/host-world/StoryTable.h:38:    {"smoke", 70682, 451, 4, 453, 4},
+src/android/features/host-world/StoryTable.h:42:    {"bcrash", 72350, 457, 2, 492, 1},
+src/android/features/host-world/StoryTable.h:68:    {"buy3", 88938, 592, 4, 41, 1},
+src/android/features/host-world/StoryTable.h:93:    {464, 465, 0, 0, 442, 435},   {464, 465, 0, 0, 442, 438},   {467, 468, 0, 0, 444, 433},   {470, 471, 0, 0, 445, 436},
+src/android/features/garages/Garages.cpp:42:    uint8_t their[proto::kMaxPlayers] = {DOOR_NONE, DOOR_NONE, DOOR_NONE, DOOR_NONE};
+src/android/features/garages/Garages.cpp:49:static_assert(proto::kMaxPlayers == 4, "their's initialiser names each player");
+src/android/features/garages/Garages.cpp:168:    for (uint8_t i = 0; on && i < proto::kMaxPlayers && remote == DOOR_NONE; ++i)
+src/android/features/garages/Garages.cpp:251:    if (!r.Ok() || from == net::Net().MyId() || from >= proto::kMaxPlayers || id < 0 || id >= kMaxGarages || v > DOOR_NONE) return;
+src/android/features/garages/Garages.cpp:724:    uint8_t their[256][proto::kMaxPlayers];  // the doors' words that came before the names, by the host's numbers
+src/android/features/garages/Garages.cpp:749:    if (id >= proto::kMaxPlayers) return;
+src/android/features/voice/Adpcm.h:11:inline const int kIndexTable[16] = {-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8};
+src/android/features/aml-compat/Map210.cpp:17305:    {0x73BFE2, 48, 0x24C140}, {0x73C013, 34, 0x24B32F}, {0x73C036, 27, 0x24670A}, {0x73C052, 27, 0x240CFD}, {0x73C06E, 28, 0x25BE15}, {0x73C08B, 28, 0x24C171},
+src/android/features/aml-compat/Map210.cpp:17451:    {0x745852, 7, 0x25A861}, {0x74585A, 7, 0x255123}, {0x745862, 4, 0x2543E1}, {0x745867, 5, 0x240E38}, {0x74586D, 10, 0x2587E4}, {0x745878, 10, 0x243B75},
+src/android/features/aml-compat/Map210.cpp:17728:    {0x754F12, 4, 0x2474FC}, {0x754F17, 6, 0x256BDC}, {0x754F1E, 4, 0x242F67}, {0x754F23, 5, 0x2484B2}, {0x754F29, 5, 0x25A8CF}, {0x754F2F, 5, 0x249184},
+src/android/features/aml-compat/Map210.cpp:17735:    {0x755042, 4, 0x258849}, {0x755047, 7, 0x257AA7}, {0x75504F, 9, 0x243BBC}, {0x755059, 7, 0x24918A}, {0x755061, 6, 0x252A7F}, {0x755068, 4, 0x256BE3},
+src/android/features/aml-compat/Map210.cpp:18045:    {0x75F194, 9, 0x244B2F}, {0x75F19E, 10, 0x25544A}, {0x75FB74, 12, 0x253AB5}, {0x75FB81, 8, 0x2431B3}, {0x75FC42, 4, 0x26B692}, {0x76071A, 14, 0x25AB7A},
+src/android/features/aml-compat/Map210.cpp:18069:    {0x765562, 4, 0x2411B6}, {0x765567, 12, 0x23ED70}, {0x765574, 11, 0x24876C}, {0x765580, 9, 0x25B703}, {0x76558A, 12, 0x248778}, {0x765597, 8, 0x25ABB0},
+src/android/features/lobby/LobbyHost.cpp:68:    g.max = Cfg().maxPlayers;
+src/android/features/lobby/LobbyHost.cpp:70:    g.version = Format("%s/%u", COOP_VERSION_STR, (unsigned)kProtocolVersion);
+src/android/features/lobby/LobbyHost.cpp:150:    if (!g_asks.empty() && Players() >= Cfg().maxPlayers) {
+src/android/features/host-scenes/HostScenes.cpp:231:// CPlayerInfo::m_nPlayerState of CWorld::Players[0] (+0x118, CPlayerInfo::ArrestPlayer): dead or busted
+src/android/features/anims/Preview.cpp:55:// 433, 432, 488, 497 and SWAT, FBI, army; StreamCopModels the other cities' police), and SetModelIsDeletable drops a
+src/android/features/anims/Preview.cpp:94:static_assert(sizeof(RwMat) == 0x40);
+src/android/features/anims/Preview.cpp:102:static_assert(sizeof(ImVertex) == 36);
+src/android/features/host/Host.cpp:19:bool Start(int maxPlayers) {
+src/android/features/host/Host.cpp:31:    o.maxPlayers = maxPlayers;
+src/android/features/host/Host.h:12:bool Start(int maxPlayers);  // false: the server did not start (the port is taken), the chat says so
+src/android/features/exports/Exports.cpp:35:constexpr int16_t kModels[3 * kCars] = {402, 405, 411, 483, 445, 470, 468, 409, 533, 534, 415, 489, 439, 514, 480,
+src/android/features/cleo/Cleo.cpp:288:static_assert(kMaxCommands % kLast == 0);  // then the first of them is the oldest
+src/android/features/cleo/CleoGuard.h:17:static_assert(sizeof(State) == 112);
+src/android/features/cleo/CleoFlowCommands.cpp:163:    {0x3A02, 4, 0, false}, {0x3A03, 4, 0, false}, {0x3A04, 2, 1, false}, {0x3A16, 4, 0, false}, {0x3A17, 4, 0, false}, {0x2100, -1, 0, false},
+src/android/features/cleo/CleoFlowCommands.cpp:167:    {0x0ABC, 2, 0, false}, {0x0AC0, 2, 0, false}, {0x0AC1, 1, 1, true}, {0x0AC2, 4, 0, false}, {0x0AC3, 2, 0, false}, {0x0AC4, 2, 0, false},
+src/android/features/cleo/CleoThread.h:39:static_assert(sizeof(Script) == 0x130 && offsetof(Script, ip) == 0x20 && offsetof(Script, locals) == 0x6C);
+src/android/features/cleo/CleoThread.h:40:static_assert(offsetof(Script, wake) == 0x11C && offsetof(Script, notFlag) == 0x122 && offsetof(Script, mission) == 0x12C);
+src/android/features/skygfx/ColourFilter.h:21:static_assert(sizeof(FilterColours) == 0xDC - 0x78);
+src/android/features/mission-markers/MissionMarkers.cpp:155:            RegisterCorona(id, nullptr, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c, 255, at, a.x2, 450.0f, 0, 0, 1, 0, 0, 0.0f,
+src/android/app/entry/Entry.cpp:514:    LOGI("%s %s for Android, protocol %u, game %s", COOP_NAME, COOP_VERSION_STR, kProtocolVersion,
+src/android/entities/vehicle/Vehicles.cpp:1548:        id = (uint16_t)(((MyId() + 1) << 12) | (g_nextId++ & 0x0FFF));
+src/android/entities/ped/Peds.cpp:1101:    if (Field<uint32_t>(ped, 0x58C) & (1u << 12)) s.extra |= WirePedState::X_WAVE;
+src/android/entities/ped/Peds.cpp:1308:            id = (uint16_t)(((MyId() + 1) << 12) | (g_nextId++ & 0x0FFF));
+src/android/entities/ped/Peds.cpp:1466:        newId = (uint16_t)(((MyId() + 1) << 12) | (g_nextId++ & 0x0FFF));
+src/android/entities/player/CopyPed.cpp:27:// GetPlayerInfoForThisPlayerPed compares CWorld::Players[0] and [1] 0x1D8 apart, 22.11.2026)
+src/android/entities/player/CopyPed.cpp:30:constexpr size_t kPlayerDataSize = 0xD8;                // sizeof(CPlayerData)
+src/android/entities/player/CopyPed.cpp:36:uint8_t* g_players = nullptr;  // CWorld::Players[2]
+src/android/entities/player/CopyPed.cpp:50:alignas(8) uint8_t g_data[proto::kMaxPlayers][kPlayerDataSize];  // each player's own block, kept for its next copy
+src/android/entities/player/CopyPed.cpp:310:    // input instance current for any ped but CWorld::Players[1]'s (REA 0x5B69AC), and the copy is in that slot only while
+src/android/entities/player/CopyPed.cpp:435:// then answers CWorld::Players[1], empty but while a copy is made: CAutomobile::ProcessAI read the player's wanted level
+src/android/entities/player/CopyPed.cpp:446:// a copy is no player of a slot (it is in CWorld::Players[1] only while it is made): the game asked its CPlayerInfo
+src/android/entities/player/CopyPed.cpp:716:    if (!g_ok || id >= proto::kMaxPlayers) return nullptr;
+src/android/entities/player/CopyPed.cpp:724:    memcpy(slot + kSlotData, g_data[id], kPlayerDataSize);  // its own data block from its last copy (or empty)
+src/android/entities/player/CopyPed.cpp:734:    Field<void*>(slot, 0) = nullptr;  // in CWorld::Players[1] only while it is made
+src/android/entities/player/CopyPed.cpp:741:    memcpy(g_data[id], slot + kSlotData, kPlayerDataSize);
+src/android/entities/player/CopyPed.h:7:// shots. It is in CWorld::Players[1] only while it is made. Game thread.
+src/android/entities/skin/OwnSkins.cpp:57:constexpr int kBones[] = {1, 2, 3, 4, 5, 8, 21, 22, 23, 24, 31, 32, 33, 34, 41, 42, 43, 51, 52, 53};
+src/common/lib/i18n/I18n.cpp:66:static_assert(std::size(kInfo) == kLangs);
+src/common/lib/util/Util.cpp:154:            out += (char)(0xE0 | (cp >> 12));
+src/common/lib/util/Util.cpp:159:            out += (char)(0x80 | ((cp >> 12) & 0x3F));
+src/common/api/net/Kex.cpp:58:    h.protocol = kProtocolVersion;
+src/common/api/nat-traversal/NatTraversal.cpp:551:    secret = get(52, 48);
+src/common/api/lobby/Lobby.cpp:132:    static_assert(std::size(kNames) == std::size(kLanguages));
+src/common/api/lobby/Lobby.cpp:206:    if (g.max < 2 || g.max > 4 || g.players < 1 || g.players > g.max) return false;
+src/common/api/lobby/Lobby.cpp:225:bool Listed::Compatible() const { return protocol == (int)kProtocolVersion; }
+src/common/api/protocol/PlayerWire.h:4:// a change of one is a change of both and of kProtocolVersion.
+src/common/api/protocol/Protocol.h:16:constexpr int kMaxPlayers = 4;  // the host chooses 2 to 4 creating the game (the copies take turns in CWorld::Players[1])
+src/common/api/protocol/PedWire.h:4:// change of both and of kProtocolVersion.
+src/common/api/protocol/VehicleWire.h:4:// one is a change of both and of kProtocolVersion.
+src/common/config/version/Version.h:12:constexpr uint32_t kProtocolVersion = 68;  // 68: the key exchange and the sealing of the game (api/net/Kex.h)
+src/server/app/embed/Embed.cpp:44:    cfg.maxPlayers = options.maxPlayers;
+src/server/app/embed/Embed.h:16:    int maxPlayers = 2;
+src/server/app/server/Server.cpp:29:    if (m_cfg.maxPlayers < 1) m_cfg.maxPlayers = 1;
+src/server/app/server/Server.cpp:30:    if (m_cfg.maxPlayers > kMaxPlayers) {
+src/server/app/server/Server.cpp:31:        LOGW("В max_players указано %d, но игра поддерживает только %d игроков. Мест будет %d.", m_cfg.maxPlayers, kMaxPlayers,
+src/server/app/server/Server.cpp:32:             kMaxPlayers);
+src/server/app/server/Server.cpp:33:        m_cfg.maxPlayers = kMaxPlayers;
+src/server/app/server/Server.cpp:46:    m_host = enet_host_create(&addr, (size_t)m_cfg.maxPlayers + 2, CH_COUNT, 0, 0);
+src/server/app/server/Server.cpp:71:    LOGI("Сервер \"%s\" запущен на порту %u, мест: %d%s", m_cfg.name.c_str(), m_cfg.port, m_cfg.maxPlayers,
+src/server/app/server/Server.cpp:365:    if (h.protocol != 0 && h.protocol != kProtocolVersion)
+src/server/app/server/Server.cpp:367:                                    kProtocolVersion, h.protocol),
+src/server/app/server/Server.cpp:369:                             "same version", kProtocolVersion, h.protocol));
+src/server/app/server/Server.cpp:397:    if (h.protocol != 0 && h.protocol != kProtocolVersion)
+src/server/app/server/Server.cpp:399:                             kProtocolVersion, h.protocol),
+src/server/app/server/Server.cpp:401:                             "same version", kProtocolVersion, h.protocol));
+src/server/app/server/Server.cpp:420:    if (JoinedCount() >= m_cfg.maxPlayers) return reject("на сервере нет свободных мест", "the server is full");
+src/server/app/server/Server.cpp:449:    if (p.id < kMaxPlayers) return Join(p, h, name);
+src/server/app/server/Server.cpp:451:    for (int i = 0; i < kMaxPlayers; ++i) {
+src/server/app/server/Server.cpp:459:        p.id = (uint8_t)kMaxPlayers;
+src/server/app/server/Server.cpp:566:        if ((admin || m_cfg.partnerTeleport) && m_cfg.maxPlayers > 2)
+src/server/app/server/Server.cpp:990:    if (id < 0 || id >= kMaxPlayers || !m_players[id].used) return nullptr;
+src/server/app/server/Server.h:28:    int maxPlayers = 2;
+src/server/app/server/Server.h:133:    std::array<Player, proto::kMaxPlayers + 1> m_players{};
+src/android-launcher/java/com/sacoop/launcher/HostPage.java:49:        int players = Math.max(2, Math.min(4, ini.getInt("server", "max_players", 2)));
+src/android-launcher/java/com/sacoop/launcher/HostPage.java:56:            set("server", "max_players", String.valueOf(players == 4 ? 2 : players + 1));
+src/android-launcher/java/com/sacoop/launcher/Lobby.java:79:        if (g.max < 2 || g.max > 4 || g.players < 1 || g.players > g.max) return null;
+tools/build_launcher.py:43:    protocol = re.search(r"kProtocolVersion\s*=\s*(\d+)", text).group(1)
+tools/gen_ways.py:6:A new ways file of the PC is a new kProtocolVersion there: run this again with it (the two must not differ in a game).
+tools/mod_list.py:43:    protocol = re.search(r"kProtocolVersion\s*=\s*(\d+)", text).group(1)
+tools/gen_map210.py:163:        slot = (t & ~0xFFF) + (imm << 12) + ((w1 >> 10) & 0xFFF) * 8

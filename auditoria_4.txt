@@ -1,0 +1,465 @@
+=== DESKTOP DIR ===
+/home/carlos/Área de trabalho
+drwxr-xr-x 2 carlos carlos 4096 dez 25 01:11 /home/carlos/Área de trabalho
+
+=== Version.h ===
+#pragma once
+
+#define COOP_NAME "SA:COOP"
+#define COOP_VERSION_STR "0.3.6.1"  // tools/build.py gives the version resource its numbers from this
+
+#ifndef RC_INVOKED  // the resource compiler reads only the macros above (VersionInfo.rc)
+#include <cstdint>
+
+namespace coop {
+// Bumped on any incompatible change of the network protocol.
+constexpr uint32_t kProtocolVersion = 68;  // 68: the key exchange and the sealing of the game (api/net/Kex.h)
+constexpr uint16_t kDefaultPort = 7788;
+// Size of gta_sa.exe 1.0 US (HOODLUM) — the only supported executable.
+constexpr uint32_t kSupportedExeSize = 14383616;
+}  // namespace coop
+#endif
+
+=== Players.cpp (PartnerSide / PartnerRank: 1255-1315) ===
+  1255	    return heir == Net().MyId();
+  1256	}
+  1257	
+  1258	bool Players::SentLately() const { return NowMs() - m_lastSend < 3000; }
+  1259	
+  1260	int PartnerRank(uint8_t id) {
+  1261	    if (id == Net().HostId()) return -1;
+  1262	    int rank = Net().MyId() != Net().HostId() && Net().MyId() < id;
+  1263	    for (auto& [other, peer] : Net().Peers()) rank += other != Net().HostId() && other < id;
+  1264	    return rank;
+  1265	}
+  1266	
+  1267	// The host took the first partner's place (rank -1 counted as 0) and stood inside it when both came to a third player's
+  1268	// activity or vehicle (10.11 audit). The leader stands in the middle: its own place is free.
+  1269	int PlaceRank(uint8_t id, uint8_t leader) {
+  1270	    int rank = PartnerRank(id);
+  1271	    if (rank < 0 && leader != 0xFF && leader != id) rank = PartnerRank(leader);
+  1272	    return std::max(rank, 0);
+  1273	}
+  1274	
+  1275	CVector PartnerSide(float heading, uint8_t id, float apart, uint8_t leader) {
+  1276	    int rank = PlaceRank(id, leader);
+  1277	    float a = heading + (rank == 1 ? 3.14159265f : rank >= 2 ? -1.5707963f : 0.0f);
+  1278	    return CVector{std::cos(a), std::sin(a), 0.0f} * apart;
+  1279	}
+  1280	
+  1281	float RemoteDistance(const CVector& p, int8_t area, uint8_t* who) {
+  1282	    float best = 1e9f;
+  1283	    for (auto& [id, rp] : Players::Instance().All())
+  1284	        if (float d = (rp.state.pos - p).Length(); rp.hasState && rp.state.area == area && d < best) {
+  1285	            best = d;
+  1286	            if (who) *who = id;
+  1287	        }
+  1288	    return best;
+  1289	}
+  1290	
+  1291	bool FarFromUs(const CVector& at, int8_t area, float within) {
+  1292	    CPlayerPed* me = FindPlayerPed(0);
+  1293	    // (a cutscene takes our player away for its length: the street stays as it is)
+  1294	    if (Net().Peers().size() < 2 || !me || Ref<uint8_t>(0xB5F851)) return false;
+  1295	    CVehicle* toy = PlayerInfos()[0].remoteVehicle;
+  1296	    return area != PlayerArea(me) || ((at - me->GetPosition()).Length() > within && (!toy || (at - toy->GetPosition()).Length() > within));
+  1297	}
+  1298	
+  1299	// A partner flying a toy in Zero's missions saw no traffic and none of the host's targets: they were announced by
+  1300	// the distance to its CJ, left on Zero's roof (31.10).
+  1301	float RemoteViewDistance(const CVector& p, int8_t area) {
+  1302	    float best = RemoteDistance(p, area);
+  1303	    for (auto& [id, rp] : Players::Instance().All())
+  1304	        if (CVehicle* toy = rp.hasState && rp.state.area == area ? RemoteToy(rp) : nullptr)
+  1305	            best = std::min(best, (toy->GetPosition() - p).Length());
+  1306	    return best;
+  1307	}
+  1308	
+  1309	CVehicle* RemoteToy(const RemotePlayer& rp) {
+  1310	    NetVehicle* nv = rp.toyNetId ? Vehicles::Instance().Find(rp.toyNetId) : nullptr;
+  1311	    return nv && IsVehicleValid(nv->veh) ? nv->veh : nullptr;
+  1312	}
+  1313	
+  1314	// ------------------------------------------------------------------ module
+  1315	void Players::OnInstallHooks() {
+
+=== ScenePartner.cpp (ForRank) ===
+2980-bool Going(CPed* ped, Held& h, float clock) {
+2981-    if (clock < 0.0f || clock >= h.goStart + h.goMs) {  // there (or the scene's camera gone: there at once)
+2982-        h.going = h.walking = false;
+2983-        return false;
+2984-    }
+2985-    uint64_t now = NowMs();
+2986-    CVector way = GoingWay(h, clock);
+2987-    // along the way, the spot's own heading for the last steps
+2988-    EaseHeading(h, clock > h.goStart + h.goMs - 400.0f ? h.spot.heading : HeadingOf(way), kEaseWalk);
+2989-    if (CMatrix* m = ped->Matrix()) {
+2990-        float c = std::cos(h.heading), sn = std::sin(h.heading);
+2991-        m->right = {c, sn, 0}, m->forward = {-sn, c, 0}, m->up = {0, 0, 1};
+2992-    }
+2993-    SetEntityPosition(ped, GoingAt(h, clock) + CVector{0, 0, CallMethod<0x536BE0, float>(ped)});  // CEntity::GetDistanceFromCentreOfMassToBaseOfModel
+2994-    ped->CurrentRotation() = ped->AimingRotation() = h.heading;
+2995-    ped->PedFlags() = (ped->PedFlags() | 0x3u) & ~0x200u;  // bIsStanding, bWasStanding, not bIsInTheAir
+2996-    ped->Flags() |= 0x80;
+2997-    if (CEntity* cj = CutsceneCj()) Field<float>(ped, 0x12C) = Field<float>(cj, 0x12C);  // lit like CJ
+2998-    if (now - h.speedAt > 100) {  // the steps as fast as he goes
+2999-        h.speedAt = now;
+3000-        Cmd(0x0393).I(h.handle).S(h.walk).F(std::clamp(kGoPace / h.walkSpeed, 0.6f, 1.8f)).Run();  // SET_CHAR_ANIM_SPEED
+3001-    }
+3002-    if (now - h.checkedAt > 500) {  // anything may end the walk: it starts again
+3003-        h.checkedAt = now;
+3004-        if (!Cmd(0x0611).I(h.handle).S(h.walk).Run())  // IS_CHAR_PLAYING_ANIM
+3005-            Cmd(0x0605).I(h.handle).S(h.walk).S(kMocapBlock).F(4.0f).I(1).I(0).I(0).I(0).I(-1).Run();  // TASK_PLAY_ANIM, looped
+3006-    }
+3007-    return true;
+3008-}
+3009-
+3010:Spot ForRank(Spot s, int rank) {
+3011-    s.rank = (uint8_t)std::max(rank, 0);
+3012-    if (!s.rank || s.pose == POSE_HIDDEN || s.pose == POSE_WAY) return s;
+3013-    if (s.pose == POSE_CAR) {
+3014-        if (s.rank <= s.seats) {
+3015-            s.ground = s.seat[s.rank - 1];
+3016-            return s;
+3017-        }
+3018-        CEntity* cj = CutsceneCj();
+3019-        s.pose = POSE_HIDDEN, s.act = 0;  // no seat left
+3020-        s.ground = cj ? cj->GetPosition() : CVector{};
+3021-        return s;
+3022-    }
+3023-    if (s.pose == POSE_WALK) {
+3024-        s.act = (uint8_t)((s.act + s.rank) % 3);  // another side of CJ
+3025-        return s;
+3026-    }
+3027-    // a step along what the first one stands at, the next to its other side
+3028-    CVector along = CVector{std::cos(s.heading), std::sin(s.heading), 0.0f} * (s.rank == 1 ? 0.9f : -0.9f);
+3029-    s.ground = s.ground + along, s.via = s.via + along;
+3030-    if (s.pose == POSE_SIT) s.pose = POSE_STAND, s.act = 0;  // the seat is the first one's
+3031-    return s;
+3032-}
+3033-
+3034-void Hold(CPed* ped, const Spot& s) {
+3035-    Held& h = g_held[ped];
+3036-    int handle = GetPedRef(ped);
+3037-    if (h.lit < 0) h.lit = Field<float>(ped, 0x12C);  // the scene lights it like CJ: its own comes back at the end
+3038-    // Empty hands in a scene: he stood by CJ with the chainsaw he had out when INTRO1A began (05.11). A player's ped only
+3039-    // picks the slot by the command and takes it in its own control, which a scene holds: set at once too. Each frame: the
+3040-    // copy gets the gun again from its owner's state until the owner's game has started the scene as well. After the scene
+
+=== PartnerRank em src/ ===
+src/client/features/population/Population.cpp-294-AttractorPedsFn g_origAttractorPeds = nullptr;
+src/client/features/population/Population.cpp-295-int __cdecl HookAttractorPeds(CVector at, float r1, float r2, float r3, float r4, int dm, int count) {
+src/client/features/population/Population.cpp-296-    return OtherPlayerInside(at) ? 0 : g_origAttractorPeds(at, r1, r2, r3, r4, dm, count);
+src/client/features/population/Population.cpp-297-}
+src/client/features/population/Population.cpp-298-
+src/client/features/population/Population.cpp-299-// We came in together with the host, each before the other's state said so: the host's people stay, ours go. The same
+src/client/features/population/Population.cpp:300:// with a partner who goes before ours (PartnerRank), when there are two or more of them.
+src/client/features/population/Population.cpp-301-void HandleInteriorPop(uint8_t from, Reader& r) {
+src/client/features/population/Population.cpp-302-    int8_t area = r.I8();
+src/client/features/population/Population.cpp-303-    Vec3 v = r.Vec();
+src/client/features/population/Population.cpp:304:    bool theirs = from == Net().HostId() || (Net().Peers().size() > 1 && PartnerRank(from) < PartnerRank(Net().MyId()));
+src/client/features/population/Population.cpp-305-    if (!r.Ok() || !theirs || Net().IsHost() || !core::IsPlayerReady()) return;
+src/client/features/population/Population.cpp-306-    CVector at{v.x, v.y, v.z};
+src/client/features/population/Population.cpp-307-    g_hostPopArea = area, g_hostPopAt = at, g_hostPopMs = NowMs();
+src/client/features/population/Population.cpp-308-    CPlayerPed* me = FindPlayerPed(0);
+src/client/features/population/Population.cpp-309-    if (g_guest || area == 0 || me->AreaCode() != area || (me->GetPosition() - at).Length() > 80.0f) return;
+src/client/features/population/Population.cpp-310-    int n = 0;
+--
+src/client/features/story/rc-toys/RcToys.cpp-205-    Back(me);
+src/client/features/story/rc-toys/RcToys.cpp-206-    LOGI("Zero's mission: our toy or turret taken away (the host's part is over)");
+src/client/features/story/rc-toys/RcToys.cpp-207-}
+src/client/features/story/rc-toys/RcToys.cpp-208-
+src/client/features/story/rc-toys/RcToys.cpp-209-// beside the host's turret: the roof's floor as high as the turret's, room for CJ
+src/client/features/story/rc-toys/RcToys.cpp-210-bool TurretSpot(CVector& out) {
+src/client/features/story/rc-toys/RcToys.cpp:211:    int first = std::max(PartnerRank(Net().MyId()), 0) * 4;  // the next partners begin elsewhere round the host's
+src/client/features/story/rc-toys/RcToys.cpp-212-    for (float r : {2.5f, 3.5f, 1.8f})
+src/client/features/story/rc-toys/RcToys.cpp-213-        for (int k = 0; k < 12; ++k) {
+src/client/features/story/rc-toys/RcToys.cpp-214-            float a = (float)(k + first) * 0.5235988f;
+src/client/features/story/rc-toys/RcToys.cpp-215-            CVector p = g_phase.at + CVector{std::cos(a) * r, std::sin(a) * r, 0.0f};
+src/client/features/story/rc-toys/RcToys.cpp-216-            bool found = false;
+src/client/features/story/rc-toys/RcToys.cpp-217-            float z = Call<0x5696C0, float>(p.x, p.y, g_phase.at.z + 1.5f, &found, (CEntity**)nullptr);  // CWorld::FindGroundZFor3DCoord
+--
+src/client/features/story/rc-toys/RcToys.cpp-260-// room around: CRemote puts the toy on the ground under the point given. None until that floor is loaded: from the
+src/client/features/story/rc-toys/RcToys.cpp-261-// street the table was not there, the toy fell into the void under it and the screen stayed green (31.10). The check
+src/client/features/story/rc-toys/RcToys.cpp-262-// took the table itself, 5 m under the host's toy, for no floor, and the partner stood in the void 8 s at a time
+src/client/features/story/rc-toys/RcToys.cpp-263-// (31.10, the fourth test).
+src/client/features/story/rc-toys/RcToys.cpp-264-bool ToyPlace(CVector& out) {
+src/client/features/story/rc-toys/RcToys.cpp-265-    float below = g_phase.area ? 7.0f : 1.5f;
+src/client/features/story/rc-toys/RcToys.cpp:266:    int first = std::max(PartnerRank(Net().MyId()), 0) * 4;
+src/client/features/story/rc-toys/RcToys.cpp-267-    for (float r : {6.0f, 4.0f, 8.0f})
+src/client/features/story/rc-toys/RcToys.cpp-268-        for (int k = 0; k < 12; ++k) {
+src/client/features/story/rc-toys/RcToys.cpp-269-            float a = g_phase.heading * 0.0174533f + (float)(k + first) * 0.5235988f;
+src/client/features/story/rc-toys/RcToys.cpp-270-            CVector p = g_phase.at + CVector{std::cos(a) * r, std::sin(a) * r, 0.0f};
+src/client/features/story/rc-toys/RcToys.cpp-271-            bool found = false;
+src/client/features/story/rc-toys/RcToys.cpp-272-            float z = Call<0x5696C0, float>(p.x, p.y, g_phase.at.z + 1.0f, &found, (CEntity**)nullptr);  // CWorld::FindGroundZFor3DCoord
+--
+src/client/features/story/missions/Missions.cpp-1186-    int n = Net().IsHost() ? 0 : 1;  // ours
+src/client/features/story/missions/Missions.cpp-1187-    for (auto& [id, peer] : Net().Peers()) n += id != Net().HostId() && id != Net().MyId();
+src/client/features/story/missions/Missions.cpp-1188-    return n;
+src/client/features/story/missions/Missions.cpp-1189-}
+src/client/features/story/missions/Missions.cpp-1190-bool GunCarMission() { return g_gunner.want && !_stricmp(g_hostMission.c_str(), "drugs4") && PartnersInGame() >= 2; }
+src/client/features/story/missions/Missions.cpp-1191-uint8_t FirstPartner() {
+src/client/features/story/missions/Missions.cpp:1192:    if (PartnerRank(Net().MyId()) == 0) return Net().MyId();
+src/client/features/story/missions/Missions.cpp-1193-    for (auto& [id, peer] : Net().Peers())
+src/client/features/story/missions/Missions.cpp:1194:        if (id != Net().HostId() && PartnerRank(id) == 0) return id;
+src/client/features/story/missions/Missions.cpp-1195-    return 0xFF;
+src/client/features/story/missions/Missions.cpp-1196-}
+src/client/features/story/missions/Missions.cpp-1197-bool IsGunCar(CVehicle* v) {
+src/client/features/story/missions/Missions.cpp-1198-    if (!v) return false;
+src/client/features/story/missions/Missions.cpp-1199-    if (g_gunCar.handle >= 0 && GetVehicle(g_gunCar.handle) == v) return true;
+src/client/features/story/missions/Missions.cpp-1200-    NetVehicle* nv = g_gunCar.netId ? Vehicles::Instance().Find(g_gunCar.netId) : nullptr;
+--
+src/client/features/story/missions/Missions.cpp-1203-// a gunner off the partners' car while it drives on: into a seat of it, the second partner's first, rather than a fall
+src/client/features/story/missions/Missions.cpp-1204-bool SeatInGunCar(CPlayerPed* me) {
+src/client/features/story/missions/Missions.cpp-1205-    NetVehicle* nv = g_gunCar.netId ? Vehicles::Instance().Find(g_gunCar.netId) : nullptr;
+src/client/features/story/missions/Missions.cpp-1206-    if (!nv || !Vehicles::Alive(*nv) || nv->veh->Status() == 5) return false;  // STATUS_WRECKED
+src/client/features/story/missions/Missions.cpp-1207-    int seats = std::min<int>(nv->veh->MaxPassengers(), 8);
+src/client/features/story/missions/Missions.cpp-1208-    for (int i = 0; i < seats; ++i) {
+src/client/features/story/missions/Missions.cpp:1209:        int seat = (std::max(PartnerRank(Net().MyId()) - 1, 0) + i) % seats;
+src/client/features/story/missions/Missions.cpp-1210-        if (nv->veh->Passengers()[seat] || PlayerInSeat(nv->veh, seat)) continue;
+src/client/features/story/missions/Missions.cpp-1211-        Cmd(0x0430).I(GetPedRef(me)).I(nv->handle).I(seat).Run();  // WARP_CHAR_INTO_CAR_AS_PASSENGER
+src/client/features/story/missions/Missions.cpp-1212-        LOGI("Partners' car: off its roof into its seat %d", seat);
+src/client/features/story/missions/Missions.cpp-1213-        return true;
+src/client/features/story/missions/Missions.cpp-1214-    }
+src/client/features/story/missions/Missions.cpp-1215-    return false;
+--
+src/client/features/story/missions/Missions.cpp-1275-        if (!ownCar || me->InVehicle()) return;
+src/client/features/story/missions/Missions.cpp-1276-    }
+src/client/features/story/missions/Missions.cpp-1277-    if (!GunModelReady(g_gunner.weapon)) return;
+src/client/features/story/missions/Missions.cpp-1278-    CVector o = g_gunner.offset;
+src/client/features/story/missions/Missions.cpp-1279-    int side = g_gunner.side;
+src/client/features/story/missions/Missions.cpp-1280-    if (ownCar) {
+src/client/features/story/missions/Missions.cpp:1281:        if (PartnersInGame() >= 3) o.x += PartnerRank(Net().MyId()) == 1 ? -0.35f : 0.35f;
+src/client/features/story/missions/Missions.cpp-1282-    } else {
+src/client/features/story/missions/Missions.cpp-1283-        if (std::fabs(o.x) > 0.3f) o.x = -o.x;
+src/client/features/story/missions/Missions.cpp-1284-        else o.x += 0.7f;
+src/client/features/story/missions/Missions.cpp:1285:        if (int rank = PartnerRank(Net().MyId()); rank > 0) o.y += rank == 1 ? -0.8f : 0.8f;  // beside the first partner
+src/client/features/story/missions/Missions.cpp-1286-        side = side == 1 || side == 3 ? 4 - side : side;
+src/client/features/story/missions/Missions.cpp-1287-    }
+src/client/features/story/missions/Missions.cpp-1288-    if (!g_gunner.weapon) Cmd(0x09A3).I(1).Run();  // DRAW_CROSSHAIR: the box goes where the camera looks
+src/client/features/story/missions/Missions.cpp-1289-    g_gunner.stood = me->GetPosition();
+src/client/features/story/missions/Missions.cpp-1290-    g_gunner.held = me->ActiveWeapon().type;
+src/client/features/story/missions/Missions.cpp-1291-    void* info = Call<0x743C60, void*>(g_gunner.weapon, (uint8_t)1);  // CWeaponInfo::GetWeaponInfo
+--
+src/client/features/story/missions/Missions.cpp-1425-                if (g_gunner.power > 20.0f) rules::Throw(g_gunner.power);
+src/client/features/story/missions/Missions.cpp-1426-                g_gunner.power = 0.0f;
+src/client/features/story/missions/Missions.cpp-1427-            }
+src/client/features/story/missions/Missions.cpp-1428-        }
+src/client/features/story/missions/Missions.cpp-1429-        return;
+src/client/features/story/missions/Missions.cpp-1430-    }
+src/client/features/story/missions/Missions.cpp:1431:    if (GunCarMission() && PartnerRank(Net().MyId()) == 0) return GunCarDriver(me);
+src/client/features/story/missions/Missions.cpp-1432-    if (!g_gunner.want || g_gunner.declined || !HostMissionRecent(0) || !flow::InHostWorld() || me->Health() <= 0.0f ||
+src/client/features/story/missions/Missions.cpp-1433-        CutsceneRunning() || SceneWatched() || NowMs() - g_gunner.triedMs < 1000)
+src/client/features/story/missions/Missions.cpp-1434-        return;
+src/client/features/story/missions/Missions.cpp-1435-    g_gunner.triedMs = NowMs();
+src/client/features/story/missions/Missions.cpp-1436-    if (g_gunner.car == kOnTrain) {
+src/client/features/story/missions/Missions.cpp-1437-        if (int train = TrainByHost(); train >= 0) GunnerOn(me, train, false);
+--
+src/client/features/story/missions/Missions.cpp-4203-void StandNextToCutsceneCj() {
+src/client/features/story/missions/Missions.cpp-4204-    scene::Spot spot;
+src/client/features/story/missions/Missions.cpp-4205-    if (!scene::CurrentSpot(spot)) return;
+src/client/features/story/missions/Missions.cpp-4206-    CPlayerPed* me = FindPlayerPed(0);
+src/client/features/story/missions/Missions.cpp-4207-    CEntity* cj = CutsceneCj();
+src/client/features/story/missions/Missions.cpp-4208-    if (cj) me->AreaCode() = cj->AreaCode();
+src/client/features/story/missions/Missions.cpp:4209:    scene::Hold(me, scene::ForRank(spot, PartnerRank(Net().MyId())));
+src/client/features/story/missions/Missions.cpp-4210-    for (auto& [id, rp] : Players::Instance().All()) {
+src/client/features/story/missions/Missions.cpp-4211-        if (!rp.ped) continue;
+src/client/features/story/missions/Missions.cpp-4212-        if (id == Net().HostId()) {
+src/client/features/story/missions/Missions.cpp-4213-            rp.ped->Flags() &= ~0x80u;  // the cutscene CJ is the host
+src/client/features/story/missions/Missions.cpp-4214-            Cmd(0x04D7).I(rp.pedHandle).I(1).Run();  // FREEZE_CHAR_POSITION: no collision around it now
+src/client/features/story/missions/Missions.cpp-4215-            continue;
+src/client/features/story/missions/Missions.cpp-4216-        }
+src/client/features/story/missions/Missions.cpp-4217-        if (cj) rp.ped->AreaCode() = cj->AreaCode();  // the other partners stand where their games have them
+src/client/features/story/missions/Missions.cpp:4218:        scene::Hold(rp.ped, scene::ForRank(spot, PartnerRank(id)));
+src/client/features/story/missions/Missions.cpp-4219-    }
+src/client/features/story/missions/Missions.cpp-4220-}
+src/client/features/story/missions/Missions.cpp-4221-
+src/client/features/story/missions/Missions.cpp-4222-void LeaveCutsceneScene() {
+src/client/features/story/missions/Missions.cpp-4223-    if (const RemotePlayer* host = Players::Instance().Get(Net().HostId()); host && host->ped) {
+src/client/features/story/missions/Missions.cpp-4224-        host->ped->Flags() |= 0x80;
+--
+src/client/features/story/missions/Missions.cpp-4653-            LOGI("The host's mission moved it a few metres off: we are in a car and stay");
+src/client/features/story/missions/Missions.cpp-4654-            return;
+src/client/features/story/missions/Missions.cpp-4655-        }
+src/client/features/story/missions/Missions.cpp-4656-        // The second and the third partner go to the host's left and behind it, where a narrow room may have its wall
+src/client/features/story/missions/Missions.cpp-4657-        // (10.11 audit): the first side of these with no wall between, as the first partner's right always was. Asked
+src/client/features/story/missions/Missions.cpp-4658-        // again once the place is in memory here (StandClearOfWall)
+src/client/features/story/missions/Missions.cpp:4659:        if (PartnerRank(Net().MyId()) >= 1) {
+src/client/features/story/missions/Missions.cpp-4660-            p = ClearSide(at, heading, p);
+src/client/features/story/missions/Missions.cpp-4661-            g_wallCheck = {true, at, p, heading, 0};
+src/client/features/story/missions/Missions.cpp-4662-        }
+src/client/features/story/missions/Missions.cpp-4663-        if (g_inScene) {  // the scene's end puts us there, not back at the old place
+src/client/features/story/missions/Missions.cpp-4664-            g_scenePos = p, g_sceneArea = (int8_t)area, g_sceneHeading = heading, g_csCar = -1;
+src/client/features/story/missions/Missions.cpp-4665-        } else {
+--
+src/client/features/story/missions/Missions.cpp-5151-    if (g_credits.music) {
+src/client/features/story/missions/Missions.cpp-5152-        int status = 0;
+src/client/features/story/missions/Missions.cpp-5153-        Cmd(0x0953).Out(&status).Run();  // GET_BEAT_TRACK_STATUS: 2 loaded
+src/client/features/story/missions/Missions.cpp-5154-        if (status == 2) Cmd(0x0954).Run(), g_credits.music = false;  // PLAY_BEAT_TRACK
+src/client/features/story/missions/Missions.cpp-5155-    }
+src/client/features/story/missions/Missions.cpp-5156-    // apart from the host's copy and the other partners': SET_CHAR_COORDINATES clears its place of whoever stands in it
+src/client/features/story/missions/Missions.cpp:5157:    CVector at = host->state.pos + CVector{0.0f, 0.0f, 3.0f * (float)(1 + PartnerRank(Net().MyId()))};
+src/client/features/story/missions/Missions.cpp-5158-    int h = GetPedRef(me);
+src/client/features/story/missions/Missions.cpp-5159-    if ((me->GetPosition() - at).Length() > 0.05f) Cmd(0x00A1).I(h).F(at.x).F(at.y).F(at.z - 1.0f).Run();
+src/client/features/story/missions/Missions.cpp-5160-    Cmd(0x04D7).I(h).I(1).Run();  // FREEZE_CHAR_POSITION
+src/client/features/story/missions/Missions.cpp-5161-}
+src/client/features/story/missions/Missions.cpp-5162-
+src/client/features/story/missions/Missions.cpp-5163-void HandleSceneCam(uint8_t from, Reader& r) {
+--
+src/client/features/story/missions/Missions.cpp-6586-            CEntity* cj = CutsceneCj();
+src/client/features/story/missions/Missions.cpp-6587-            for (auto& [id, rp] : Players::Instance().All())
+src/client/features/story/missions/Missions.cpp-6588-                if (rp.ped) {
+src/client/features/story/missions/Missions.cpp-6589-                    // the scene's interior, not the one its game reports: before its cutscene starts there and after
+src/client/features/story/missions/Missions.cpp-6590-                    // it ends it is elsewhere, and a ped of another area is not drawn (it vanished from the scene)
+src/client/features/story/missions/Missions.cpp-6591-                    if (cj) rp.ped->AreaCode() = cj->AreaCode();
+src/client/features/story/missions/Missions.cpp:6592:                    scene::Hold(rp.ped, scene::ForRank(spot, PartnerRank(id)));
+src/client/features/story/missions/Missions.cpp-6593-                }
+src/client/features/story/missions/Missions.cpp-6594-            g_sceneHeld = true;
+src/client/features/story/missions/Missions.cpp-6595-        } else if (!cs && g_sceneHeld) {
+src/client/features/story/missions/Missions.cpp-6596-            g_sceneHeld = false;
+src/client/features/story/missions/Missions.cpp-6597-            scene::ReleaseAll();
+src/client/features/story/missions/Missions.cpp-6598-        }
+--
+src/client/entities/player/Players.h-219-void UseStreetDoor(int area, const game::CVector& inside, const game::CVector& from);
+src/client/entities/player/Players.h-220-// The people on their way into v stop, before v is deleted: some of their tasks use it unchecked once it is gone (the
+src/client/entities/player/Players.h-221-// door opened from outside, MTA guards 0x646026).
+src/client/entities/player/Players.h-222-void StopEntering(game::CVehicle* v);
+src/client/entities/player/Players.h-223-int PassengerSeatOf(game::CVehicle* v, game::CPed* ped);
+src/client/entities/player/Players.h-224-// another player sits in this passenger seat of v in its own game (its state says so, its copy here may not be in yet);
+src/client/entities/player/Players.h:225:// beforeUs: only one who goes before ours in PartnerRank's order (the host first), who keeps the seat when both took it
+src/client/entities/player/Players.h-226-bool PlayerInSeat(game::CVehicle* v, int seat, bool beforeUs = false);
+src/client/entities/player/Players.h-227-// An enter-car task keeps the door it goes to (node 8..11), not the passenger seat (the script command turns a seat
+src/client/entities/player/Players.h-228-// into a door): the seat back for the network.
+src/client/entities/player/Players.h-229-int SeatOfTargetDoor(int door);
+src/client/entities/player/Players.h-230-// a passenger seat this vehicle has, or -1 (any): a seat it does not have gives the game a garbage door and a crash
+src/client/entities/player/Players.h-231-int SeatOrAny(game::CVehicle* v, int seat);
+src/client/entities/player/Players.h-232-// this game keeps what a player who leaves had in the others' sight, its cars and people: with more games left each would
+src/client/entities/player/Players.h-233-// keep its own copy of them, and show the others' on top of it. The host's, or with the host gone the first one's in line.
+src/client/entities/player/Players.h-234-bool WeInherit(uint8_t leaving);
+src/client/entities/player/Players.h-235-// the partners in an order all games share: 0 the first, 1, 2; the host -1
+src/client/entities/player/Players.h:236:int PartnerRank(uint8_t id);
+src/client/entities/player/Players.h-237-// that player's place around a leader in the middle (0 the first partner's, 1, 2): its rank, and the host beside a partner
+src/client/entities/player/Players.h-238-// (in its activity, aboard its vehicle) the leader's own place
+src/client/entities/player/Players.h-239-int PlaceRank(uint8_t id, uint8_t leader = 0xFF);
+src/client/entities/player/Players.h-240-// from someone facing heading, `apart` away: the first partner at its right hand, the second at its left, the third behind
+src/client/entities/player/Players.h-241-// it (leader: who that is, when it may be a partner)
+src/client/entities/player/Players.h-242-game::CVector PartnerSide(float heading, uint8_t id, float apart, uint8_t leader = 0xFF);
+--
+src/client/entities/player/Players.cpp-1213-
+src/client/entities/player/Players.cpp-1214-int SeatOrAny(CVehicle* v, int seat) { return v && seat >= 0 && seat < v->MaxPassengers() ? seat : -1; }
+src/client/entities/player/Players.cpp-1215-
+src/client/entities/player/Players.cpp-1216-bool PlayerInSeat(CVehicle* v, int seat, bool beforeUs) {
+src/client/entities/player/Players.cpp-1217-    NetVehicle* nv = v ? Vehicles::Instance().Find(v) : nullptr;
+src/client/entities/player/Players.cpp-1218-    if (!nv) return false;
+src/client/entities/player/Players.cpp:1219:    int ours = PartnerRank(Net().MyId());
+src/client/entities/player/Players.cpp-1220-    for (auto& [id, rp] : Players::Instance().All())
+src/client/entities/player/Players.cpp-1221-        if (rp.hasState && NowMs() - rp.stateRecvMs < 3000 && rp.mode == RemotePlayer::Mode::Passenger && rp.vehNetId == nv->netId &&
+src/client/entities/player/Players.cpp:1222:            rp.seat == seat && (!beforeUs || PartnerRank(id) < ours))
+src/client/entities/player/Players.cpp-1223-            return true;
+src/client/entities/player/Players.cpp-1224-    return false;
+src/client/entities/player/Players.cpp-1225-}
+src/client/entities/player/Players.cpp-1226-
+src/client/entities/player/Players.cpp-1227-// The game whose player is near where the leaving one was: the host's, else the lowest id's; with nobody near, the host's
+src/client/entities/player/Players.cpp-1228-// (or with the host leaving, the lowest id's). Three or four players: the host's alone took what stood by a partner far
+--
+src/client/entities/player/Players.cpp-1254-    }
+src/client/entities/player/Players.cpp-1255-    return heir == Net().MyId();
+src/client/entities/player/Players.cpp-1256-}
+src/client/entities/player/Players.cpp-1257-
+src/client/entities/player/Players.cpp-1258-bool Players::SentLately() const { return NowMs() - m_lastSend < 3000; }
+src/client/entities/player/Players.cpp-1259-
+src/client/entities/player/Players.cpp:1260:int PartnerRank(uint8_t id) {
+src/client/entities/player/Players.cpp-1261-    if (id == Net().HostId()) return -1;
+src/client/entities/player/Players.cpp-1262-    int rank = Net().MyId() != Net().HostId() && Net().MyId() < id;
+src/client/entities/player/Players.cpp-1263-    for (auto& [other, peer] : Net().Peers()) rank += other != Net().HostId() && other < id;
+src/client/entities/player/Players.cpp-1264-    return rank;
+src/client/entities/player/Players.cpp-1265-}
+src/client/entities/player/Players.cpp-1266-
+src/client/entities/player/Players.cpp-1267-// The host took the first partner's place (rank -1 counted as 0) and stood inside it when both came to a third player's
+src/client/entities/player/Players.cpp-1268-// activity or vehicle (10.11 audit). The leader stands in the middle: its own place is free.
+src/client/entities/player/Players.cpp-1269-int PlaceRank(uint8_t id, uint8_t leader) {
+src/client/entities/player/Players.cpp:1270:    int rank = PartnerRank(id);
+src/client/entities/player/Players.cpp:1271:    if (rank < 0 && leader != 0xFF && leader != id) rank = PartnerRank(leader);
+src/client/entities/player/Players.cpp-1272-    return std::max(rank, 0);
+src/client/entities/player/Players.cpp-1273-}
+src/client/entities/player/Players.cpp-1274-
+src/client/entities/player/Players.cpp-1275-CVector PartnerSide(float heading, uint8_t id, float apart, uint8_t leader) {
+src/client/entities/player/Players.cpp-1276-    int rank = PlaceRank(id, leader);
+src/client/entities/player/Players.cpp-1277-    float a = heading + (rank == 1 ? 3.14159265f : rank >= 2 ? -1.5707963f : 0.0f);
+--
+src/client/entities/player/Players.cpp-2759-
+src/client/entities/player/Players.cpp-2760-// A mission seats its people in the car of its CJ, and a player riding there beside the other one sat in one of those
+src/client/entities/player/Players.cpp-2761-// seats: "Sweet's Girl" puts the girl in seat 0 and Sweet in seat 1, "Drive-Thru" its three in 0, 1 and 2. The person
+src/client/entities/player/Players.cpp-2762-// could not get in, the mission waited (28.10: "нпс не садились, а выходили"). We move to a seat nobody claims, a person
+src/client/entities/player/Players.cpp-2763-// of the other game's mission (its copy) or of our own, or get out.
+src/client/entities/player/Players.cpp-2764-// Two players who took one seat at once, each in its own game, saw each other stand outside the car (the host's mission
+src/client/entities/player/Players.cpp:2765:// seats all its partners in the same moment, 10.11 audit): the one who goes later in PartnerRank's order moves over.
+src/client/entities/player/Players.cpp-2766-void Players::YieldClaimedSeat(CPlayerPed* me) {
+src/client/entities/player/Players.cpp-2767-    uint64_t now = NowMs();
+src/client/entities/player/Players.cpp-2768-    if (now - m_yieldMs < 500) return;
+src/client/entities/player/Players.cpp-2769-    m_yieldMs = now;
+src/client/entities/player/Players.cpp-2770-    CVehicle* v = me->InVehicle() ? me->Vehicle() : nullptr;
+src/client/entities/player/Players.cpp-2771-    int mine = v && v->Driver() != me ? PassengerSeatOf(v, me) : -2;
+--
+src/client/entities/player/Players.cpp-3027-        doing(TASK_ENTER_CAR_AS_PASSENGER) || doing(TASK_ENTER_CAR_AS_PASSENGER_TIMED))
+src/client/entities/player/Players.cpp-3028-        return;
+src/client/entities/player/Players.cpp-3029-    m_followAt = NowMs();  // a try every second until the model is in and there is room
+src/client/entities/player/Players.cpp-3030-    // Three or four players: the second and the third partner ride in the first one's vehicle while it has a seat (the
+src/client/entities/player/Players.cpp-3031-    // user's word, 16.11: two Greenwoods for Sweet's full one, not four). The first one gets its own in a moment: we wait
+src/client/entities/player/Players.cpp-3032-    // for it 8 s, then take one of our own.
+src/client/entities/player/Players.cpp:3033:    if (int rank = PartnerRank(Net().MyId()); rank >= 1) {
+src/client/entities/player/Players.cpp-3034-        if (m_firstWaitFor != GetVehicleRef(hv)) m_firstWaitFor = GetVehicleRef(hv), m_firstWaitMs = NowMs();
+src/client/entities/player/Players.cpp-3035-        if (SeatWithFirst(model, rank)) {
+src/client/entities/player/Players.cpp-3036-            m_bikeFor = GetVehicleRef(hv);
+src/client/entities/player/Players.cpp-3037-            return;
+src/client/entities/player/Players.cpp-3038-        }
+src/client/entities/player/Players.cpp-3039-        if (NowMs() - m_firstWaitMs < 8000) return;
+--
+src/client/entities/player/Players.cpp-3062-// a seat in the first partner's vehicle like the host's: the first free ones are for the partners before us who have
+src/client/entities/player/Players.cpp-3063-// not sat yet (the second takes the first, the third the next). With fewer seats than that, none: on a bike both took
+src/client/entities/player/Players.cpp-3064-// its one seat in the same second. One of our own then comes after the wait (FollowHost).
+src/client/entities/player/Players.cpp-3065-bool Players::SeatWithFirst(int model, int rank) {
+src/client/entities/player/Players.cpp-3066-    const RemotePlayer* first = nullptr;
+src/client/entities/player/Players.cpp-3067-    for (auto& [id, rp] : m_remote)
+src/client/entities/player/Players.cpp:3068:        if (id != Net().HostId() && PartnerRank(id) == 0) first = &rp;
+src/client/entities/player/Players.cpp-3069-    NetVehicle* nv = first && first->mode == RemotePlayer::Mode::Driver ? Vehicles::Instance().Find(first->vehNetId) : nullptr;
+src/client/entities/player/Players.cpp-3070-    CVehicle* v = nv && Vehicles::Alive(*nv) ? nv->veh : nullptr;
+src/client/entities/player/Players.cpp-3071-    CPlayerPed* me = FindPlayerPed(0);
+src/client/entities/player/Players.cpp-3072-    if (!v || v->ModelIndex() != model || !first->ped || !first->ped->InVehicle() || first->ped->Vehicle() != v ||
+src/client/entities/player/Players.cpp-3073-        (v->GetPosition() - me->GetPosition()).Length() > 150.0f)
+src/client/entities/player/Players.cpp-3074-        return false;
+src/client/entities/player/Players.cpp-3075-    std::vector<int> open;
+src/client/entities/player/Players.cpp-3076-    for (int i = 0; i < v->MaxPassengers() && i < 8; ++i)
+src/client/entities/player/Players.cpp-3077-        if (!v->Passengers()[i] && !Peds::Instance().SeatClaimed(v, i) && !PlayerInSeat(v, i)) open.push_back(i);
+src/client/entities/player/Players.cpp-3078-    size_t ahead = 0;
+src/client/entities/player/Players.cpp-3079-    for (auto& [id, rp] : m_remote) {
+src/client/entities/player/Players.cpp:3080:        int r = PartnerRank(id);
+src/client/entities/player/Players.cpp-3081-        bool seated = rp.ped && rp.ped->InVehicle() && rp.ped->Vehicle() == v;
+src/client/entities/player/Players.cpp-3082-        if (id != Net().HostId() && r >= 1 && r < rank && !seated) ++ahead;
+src/client/entities/player/Players.cpp-3083-    }
+src/client/entities/player/Players.cpp-3084-    if (ahead >= open.size()) return false;
+src/client/entities/player/Players.cpp-3085-    int seat = open[ahead];
+src/client/entities/player/Players.cpp-3086-    Cmd(0x0430).I(GetPedRef(me)).I(nv->handle).I(seat).Run();  // WARP_CHAR_INTO_CAR_AS_PASSENGER
+
+=== Todas ocorrencias de kMaxPlayers ===
+src/client/pages/connect-menu/ConnectMenu.cpp:651:                players = 2 + (players - 2 + d + proto::kMaxPlayers - 1) % (proto::kMaxPlayers - 1);
+src/client/shared/lib/steam/SteamWay.cpp:30:constexpr size_t kMaxPlayers = 8;
+src/client/shared/lib/steam/SteamWay.cpp:164:                if (m_peers.size() >= kMaxPlayers || !m_carrier.Allowed(from)) continue;
+src/client/shared/config/Config.cpp:54:    maxPlayers = std::clamp(ini.GetInt("connect", "max_players", maxPlayers), 2, proto::kMaxPlayers);
+src/client/features/garages/Garages.cpp:473:    uint8_t their[proto::kMaxPlayers] = {DOOR_NONE, DOOR_NONE, DOOR_NONE, DOOR_NONE};
+src/client/features/garages/Garages.cpp:474:    static_assert(proto::kMaxPlayers == 4, "their's initialiser names each player");
+src/client/features/garages/Garages.cpp:572:    for (uint8_t i = 0; on && i < proto::kMaxPlayers && remote == DOOR_NONE; ++i)
+src/client/features/garages/Garages.cpp:620:    if (!r.Ok() || from == Net().MyId() || from >= proto::kMaxPlayers || id < 0 || id >= kMaxGarages || v > DOOR_NONE) return;
+src/client/features/garages/Garages.cpp:649:            if (id < proto::kMaxPlayers) d.their[id] = DOOR_NONE;
+src/client/entities/player/Players.cpp:52:alignas(8) uint8_t g_copyData[proto::kMaxPlayers][kPlayerDataSize];
+src/client/entities/player/Players.cpp:1627:    if (slot->ped || rp.id >= proto::kMaxPlayers) return;  // slot busy (should not happen)
+src/common/api/protocol/Protocol.h:16:constexpr int kMaxPlayers = 4;  // the host chooses 2 to 4 creating the game (the copies take turns in CWorld::Players[1])
+src/server/app/server/Server.cpp:25:    if (m_cfg.maxPlayers > kMaxPlayers) {
+src/server/app/server/Server.cpp:26:        LOGW("В max_players указано %d, но игра поддерживает только %d игроков. Мест будет %d.", m_cfg.maxPlayers, kMaxPlayers,
+src/server/app/server/Server.cpp:27:             kMaxPlayers);
+src/server/app/server/Server.cpp:28:        m_cfg.maxPlayers = kMaxPlayers;
+src/server/app/server/Server.cpp:444:    if (p.id < kMaxPlayers) return Join(p, h, name);
+src/server/app/server/Server.cpp:446:    for (int i = 0; i < kMaxPlayers; ++i) {
+src/server/app/server/Server.cpp:454:        p.id = (uint8_t)kMaxPlayers;
+src/server/app/server/Server.cpp:985:    if (id < 0 || id >= kMaxPlayers || !m_players[id].used) return nullptr;
+src/server/app/server/Server.h:133:    std::array<Player, proto::kMaxPlayers + 1> m_players{};

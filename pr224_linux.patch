@@ -1,0 +1,254 @@
+From e14e18fd13a4ba4821197481a4eae0ca81843b8b Mon Sep 17 00:00:00 2001
+From: Daniel John Baynosa <danieljohnbyns@gmail.com>
+Date: Mon, 21 Dec 2026 03:10:11 +0800
+Subject: [PATCH 1/3] Add Linux build and Wine install support
+
+---
+ README.md              | 23 +++++++++++++++++----
+ tools/build.py         | 13 +++++++-----
+ tools/get-toolchain.sh | 22 ++++++++++++++++++++
+ tools/install-linux.sh | 47 ++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 96 insertions(+), 9 deletions(-)
+ create mode 100755 tools/get-toolchain.sh
+ create mode 100755 tools/install-linux.sh
+
+diff --git a/README.md b/README.md
+index 2e0a16e1..9a394ce9 100644
+--- a/README.md
++++ b/README.md
+@@ -409,15 +409,30 @@ The log of the previous run is kept as `coop\coop.old.log`: send it if the game
+ 
+ ## Building from source
+ 
+-You need Windows, Python 3.10 or newer and PowerShell. A script downloads the compiler (llvm-mingw) into the
+-`toolchain` folder:
++You need Python 3.10 or newer. On Windows, PowerShell downloads llvm-mingw into `toolchain`; on Linux, use the
++Linux-hosted llvm-mingw cross-compiler:
+ 
++Windows:
+ ```
+ powershell -ExecutionPolicy Bypass -File tools/get-toolchain.ps1
+ python tools/build.py          # coop.dll, coop-server.exe and vorbisFile.dll in build/release/bin
+ python tools/build.py dist     # the same plus the ready archive dist/SA-COOP.zip
+-python tools/fsd_check.py      # checks the dependencies between the layers
+-python tools/i18n_check.py     # checks that every text of the game has its English one
++```
++
++Linux:
++```
++./tools/get-toolchain.sh
++python3 tools/build.py dist
++```
++
++To install and run on Linux, pass the game folder to `tools/install-linux.sh`, then start the game there with
++`wine gta_sa.exe`. GTA San Andreas and SA:COOP are Windows programs; Wine with 32-bit Windows support is required.
++When it installs its own ASI loader, the script preserves the game's original `vorbisFile.dll` as `vorbisHooked.dll`.
++
++The project checks can be run on either platform (`python` on Windows, `python3` on Linux):
++```
++python3 tools/fsd_check.py     # checks the dependencies between the layers
++python3 tools/i18n_check.py    # checks that every text of the game has its English one
+ ```
+ 
+ GitHub Actions builds every push and keeps the archive in the build artifacts. A tag like `v0.2.0` publishes a
+diff --git a/tools/build.py b/tools/build.py
+index 8e480b1b..cc447671 100644
+--- a/tools/build.py
++++ b/tools/build.py
+@@ -9,7 +9,7 @@
+     python tools/build.py dist         build everything and assemble dist/ (ready-to-play package)
+     python tools/build.py --with DIR   also compile the .cpp files of DIR into coop.dll (the test bot)
+ 
+-The toolchain is expected in toolchain/llvm-mingw (see tools/get-toolchain.ps1).
++The toolchain is expected in toolchain/llvm-mingw (see tools/get-toolchain.ps1 or .sh).
+ """
+ import argparse
+ import concurrent.futures as futures
+@@ -26,8 +26,9 @@
+ TC = ROOT / "toolchain" / "llvm-mingw" / "bin"
+ BUILD = ROOT / "build"
+ 
+-CC = TC / "i686-w64-mingw32-clang.exe"
+-CXX = TC / "i686-w64-mingw32-clang++.exe"
++EXE_SUFFIX = ".exe" if os.name == "nt" else ""
++CC = TC / f"i686-w64-mingw32-clang{EXE_SUFFIX}"
++CXX = TC / f"i686-w64-mingw32-clang++{EXE_SUFFIX}"
+ # The exes' imports come from System32 alone (DependentLoadFlags = LOAD_LIBRARY_SEARCH_SYSTEM32, Windows 10 1607 and newer):
+ # a version.dll put beside SA-COOP.exe in Downloads loaded into it (the security check of 09.12.2026). Not for coop.asi:
+ # mods put their own DLLs in the game's folder on purpose.
+@@ -36,7 +37,7 @@
+ STEAMWORKS_NOTE = ("coop\\steam_api.dll is the Steam Client API of Valve Corporation (Steamworks SDK), as Valve ships and\n"
+                    "signs it. It is not part of SA:COOP and not under its license. SA:COOP loads it to invite and join\n"
+                    "friends through Steam (as Valve's test application Spacewar, AppID 480).\n")
+-WINDRES = TC / "i686-w64-mingw32-windres.exe"
++WINDRES = TC / f"i686-w64-mingw32-windres{EXE_SUFFIX}"
+ 
+ COMMON_DEFS = ["-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-D_WIN32_WINNT=0x0601", "-D_CRT_SECURE_NO_WARNINGS"]
+ WARN = ["-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-missing-field-initializers",
+@@ -333,7 +334,9 @@ def main():
+         print("cleaned")
+         return 0
+     if not CXX.exists():
+-        print(f"toolchain not found: {CXX}\nrun: powershell -ExecutionPolicy Bypass -File tools/get-toolchain.ps1")
++        setup = ("powershell -ExecutionPolicy Bypass -File tools/get-toolchain.ps1"
++                 if os.name == "nt" else "./tools/get-toolchain.sh")
++        print(f"toolchain not found: {CXX}\nrun: {setup}")
+         return 1
+     extra = [str(p.resolve()) for d in args.extra for p in sorted(Path(d).glob("**/*.cpp"))]
+     all_t = targets(extra)
+diff --git a/tools/get-toolchain.sh b/tools/get-toolchain.sh
+new file mode 100755
+index 00000000..99c927e2
+--- /dev/null
++++ b/tools/get-toolchain.sh
+@@ -0,0 +1,22 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++version="${1:-20261006}"
++root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
++dest="$root/toolchain/llvm-mingw"
++if [[ -x "$dest/bin/i686-w64-mingw32-clang++" ]]; then
++    printf 'toolchain is already in %s\n' "$dest"
++    exit 0
++fi
++
++name="llvm-mingw-${version}-ucrt-ubuntu-22.04-x86_64"
++url="https://github.com/mstorsjo/llvm-mingw/releases/download/${version}/${name}.tar.xz"
++tmp="$(mktemp -d)"
++trap 'rm -rf "$tmp"' EXIT
++
++mkdir -p "$root/toolchain"
++printf 'downloading %s\n' "$url"
++curl --fail --location --retry 3 "$url" --output "$tmp/toolchain.tar.xz"
++tar -xJf "$tmp/toolchain.tar.xz" -C "$tmp"
++mv "$tmp/$name" "$dest"
++printf 'toolchain is in %s\n' "$dest"
+diff --git a/tools/install-linux.sh b/tools/install-linux.sh
+new file mode 100755
+index 00000000..666d1d3b
+--- /dev/null
++++ b/tools/install-linux.sh
+@@ -0,0 +1,47 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++if [[ $# -ne 1 || ! -d "$1" ]]; then
++    printf 'usage: %s GAME_DIRECTORY\n' "$0" >&2
++    exit 2
++fi
++
++root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
++game="$(cd -- "$1" && pwd)"
++package="$root/dist/SA-COOP"
++
++for path in "$game/gta_sa.exe" "$game/models/gta3.img" "$game/vorbisFile.dll" \
++            "$package/coop.asi" "$package/coop/loader/vorbisFile.dll"; do
++    if [[ ! -f "$path" ]]; then
++        printf 'required file not found: %s\n' "$path" >&2
++        exit 1
++    fi
++done
++
++exe_size="$(stat -c '%s' "$game/gta_sa.exe")"
++if [[ "$exe_size" != 14383616 ]]; then
++    printf 'unsupported gta_sa.exe size %s; SA:COOP requires GTA SA 1.0 US (14383616 bytes)\n' "$exe_size" >&2
++    exit 1
++fi
++
++if ! cmp -s "$game/vorbisFile.dll" "$game/coop/loader/vorbisFile.dll" &&
++   grep -aFq 'vorbisfile.dll' "$game/vorbisFile.dll" &&
++   [[ -e "$game/vorbisHooked.dll" ]]; then
++    printf 'refusing to overwrite existing %s\n' "$game/vorbisHooked.dll" >&2
++    exit 1
++fi
++
++cp -an "$package/." "$game/"
++
++if cmp -s "$game/vorbisFile.dll" "$game/coop/loader/vorbisFile.dll"; then
++    printf 'SA:COOP ASI loader is already installed.\n'
++elif grep -aFq 'vorbisfile.dll' "$game/vorbisFile.dll"; then
++    mv "$game/vorbisFile.dll" "$game/vorbisHooked.dll"
++    if ! cp "$game/coop/loader/vorbisFile.dll" "$game/vorbisFile.dll"; then
++        mv "$game/vorbisHooked.dll" "$game/vorbisFile.dll"
++        exit 1
++    fi
++    printf 'Installed SA:COOP ASI loader; original Vorbis DLL saved as vorbisHooked.dll.\n'
++else
++    printf 'An existing ASI loader was detected; left vorbisFile.dll unchanged.\n'
++fi
+
+From 204421e7887eaa946b4301438e11c6c500a49a1c Mon Sep 17 00:00:00 2001
+From: Daniel John Baynosa <danieljohnbyns@gmail.com>
+Date: Mon, 21 Dec 2026 15:36:49 +0800
+Subject: [PATCH 2/3] Fix Linux installer updates and compact exe support
+
+---
+ tools/install-linux.sh | 13 ++++++++-----
+ 1 file changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/tools/install-linux.sh b/tools/install-linux.sh
+index 666d1d3b..56f52f7d 100755
+--- a/tools/install-linux.sh
++++ b/tools/install-linux.sh
+@@ -19,10 +19,13 @@ for path in "$game/gta_sa.exe" "$game/models/gta3.img" "$game/vorbisFile.dll" \
+ done
+ 
+ exe_size="$(stat -c '%s' "$game/gta_sa.exe")"
+-if [[ "$exe_size" != 14383616 ]]; then
+-    printf 'unsupported gta_sa.exe size %s; SA:COOP requires GTA SA 1.0 US (14383616 bytes)\n' "$exe_size" >&2
+-    exit 1
+-fi
++case "$exe_size" in
++    14383616|5189632) ;;
++    *)
++        printf 'unsupported gta_sa.exe size %s; SA:COOP requires GTA SA 1.0 US (14383616 or 5189632 bytes)\n' "$exe_size" >&2
++        exit 1
++        ;;
++esac
+ 
+ if ! cmp -s "$game/vorbisFile.dll" "$game/coop/loader/vorbisFile.dll" &&
+    grep -aFq 'vorbisfile.dll' "$game/vorbisFile.dll" &&
+@@ -31,7 +34,7 @@ if ! cmp -s "$game/vorbisFile.dll" "$game/coop/loader/vorbisFile.dll" &&
+     exit 1
+ fi
+ 
+-cp -an "$package/." "$game/"
++cp -a "$package/." "$game/"
+ 
+ if cmp -s "$game/vorbisFile.dll" "$game/coop/loader/vorbisFile.dll"; then
+     printf 'SA:COOP ASI loader is already installed.\n'
+
+From c5c0b3a79ecc91841a0f298b34b79b829958b023 Mon Sep 17 00:00:00 2001
+From: Daniel John Baynosa <danieljohnbyns@gmail.com>
+Date: Mon, 21 Dec 2026 18:39:46 +0800
+Subject: [PATCH 3/3] Validate GTA version by executable signature
+
+---
+ tools/install-linux.sh | 13 +++++--------
+ 1 file changed, 5 insertions(+), 8 deletions(-)
+
+diff --git a/tools/install-linux.sh b/tools/install-linux.sh
+index 56f52f7d..1d15fc36 100755
+--- a/tools/install-linux.sh
++++ b/tools/install-linux.sh
+@@ -18,14 +18,11 @@ for path in "$game/gta_sa.exe" "$game/models/gta3.img" "$game/vorbisFile.dll" \
+     fi
+ done
+ 
+-exe_size="$(stat -c '%s' "$game/gta_sa.exe")"
+-case "$exe_size" in
+-    14383616|5189632) ;;
+-    *)
+-        printf 'unsupported gta_sa.exe size %s; SA:COOP requires GTA SA 1.0 US (14383616 or 5189632 bytes)\n' "$exe_size" >&2
+-        exit 1
+-        ;;
+-esac
++signature="$(od -An -tx1 -j $((0x42397C)) -N4 "$game/gta_sa.exe" | tr -d '[:space:]')"
++if [[ "$signature" != bf940000 ]]; then
++    printf 'unsupported gta_sa.exe; SA:COOP requires GTA SA 1.0 US (signature mismatch)\n' >&2
++    exit 1
++fi
+ 
+ if ! cmp -s "$game/vorbisFile.dll" "$game/coop/loader/vorbisFile.dll" &&
+    grep -aFq 'vorbisfile.dll' "$game/vorbisFile.dll" &&

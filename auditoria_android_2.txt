@@ -1,0 +1,731 @@
+=== PartnerSide / PartnerRank / ForRank / seat em src/android ===
+src/android/features/minigames/Minigames.cpp:72:// our place among the partners (the host left out): the right hand, behind, the left (the PC's PartnerSide)
+src/android/features/population/Population.cpp:127:    // the host's word, or with two or more partners that of one who goes before ours (the PC's PartnerRank: by number)
+src/android/features/aboard/Aboard.cpp:226:// our place among those aboard (the PC's PlaceRank): the partners by their numbers, the host in the driver's place
+src/android/features/aboard/Aboard.cpp:227:int PartnerRank(uint8_t id) {
+src/android/features/aboard/Aboard.cpp:234:int PlaceRank(void* v) {
+src/android/features/aboard/Aboard.cpp:238:    int rank = PartnerRank(me);
+src/android/features/aboard/Aboard.cpp:239:    if (rank < 0 && leader >= 0 && leader != me) rank = PartnerRank((uint8_t)leader);
+src/android/features/aboard/Aboard.cpp:274:    BoatSeat seat[3];
+src/android/features/aboard/Aboard.cpp:316:    int rank = PlaceRank(v);
+src/android/features/aboard/Aboard.cpp:319:        if (b.model == Field<int16_t>(v, kModel)) return {b.seat[rank].at, b.seat[rank].pose, b.seat[rank].side, false, b.seat[rank].rise};
+src/android/features/host-mission/HostMission.cpp:494:        if (id != s.HostId() && id != s.MyId() && players::PartnerRank(id) == 0) first = id;
+src/android/features/host-mission/HostMission.cpp:504:        int r = players::PartnerRank(id);
+src/android/features/host-mission/HostMission.cpp:557:    if (int rank = players::PartnerRank(s.MyId()); rank >= 1) {
+src/android/features/gunner/Gunner.cpp:90:// the PC's PartnerRank: the partners before us by number
+src/android/features/host-scenes/HostScenes.cpp:352:enum Pose : uint8_t { POSE_STAND, POSE_LEAN, POSE_SIT, POSE_STEP, POSE_HIDDEN, POSE_WALK, POSE_CAR, POSE_WAY };
+src/android/features/host-scenes/HostScenes.cpp:390:int RankOf(uint8_t who) {  // a partner's place among the partners (the PC's PartnerRank): 0 the first
+src/android/features/host-scenes/HostScenes.cpp:723:                int rank = std::max(players::PartnerRank(net::Net().MyId()), 0);
+src/android/features/host-scenes/HostScenes.cpp:857:    int rank = std::max(players::PartnerRank(net::Net().MyId()), 0);
+src/android/features/host-scenes/HostScenes.cpp:889:    int rank = std::max(players::PartnerRank(s.MyId()), 0);
+src/android/features/host-scenes/HostScenes.cpp:1001:    CVector p = ClearSide(kAfterCredits, heading, BesideHost(kAfterCredits, heading, std::max(players::PartnerRank(net::Net().MyId()), 0)));
+src/android/features/host-scenes/HostScenes.cpp:1035:    CVector at{x, y, z + 3.0f * (float)(1 + std::max(players::PartnerRank(net::Net().MyId()), 0))};
+src/android/features/rc-toys/RcToys.cpp:73:int Rank() {  // the PC's PartnerRank: the partners before us by number
+src/android/entities/player/Players.h:62:// a partner's place among the partners (the host -1, the others by id: the PC's PartnerRank)
+src/android/entities/player/Players.h:63:int PartnerRank(uint8_t id);
+src/android/entities/player/Players.cpp:2077:// each in its own game: the one later in the partners' order (the host first, then by id: the PC's PartnerRank) moves
+src/android/entities/player/Players.cpp:2079:int PartnerRank(uint8_t id) {
+src/android/entities/player/Players.cpp:2098:    int ours = PartnerRank(net::Net().MyId());
+src/android/entities/player/Players.cpp:2101:            PartnerRank(id) < ours)
+
+=== ConnectMenu.cpp (970-995) e Config.cpp (70-90) ===
+   970	                     kText);
+   971	        }
+   972	        cy += rowH + 16 * s;
+   973	
+   974	        caption(cx, TR("Порт", "Port"));
+   975	        caption(cx + cw * 0.24f, TR("Пароль", "Password"));
+   976	        if (g_tab == 1) caption(cx + cw * 0.76f, TR("Игроков", "Players"));
+   977	        cy += capH;
+   978	        TextBox(cx, cy, cw * 0.2f, rowH, &g_port, TR("Порт", "Port"), true);
+   979	        TextBox(cx + cw * 0.24f, cy, g_tab == 1 ? cw * 0.48f : cw * 0.76f, rowH, &g_password, TR("Пароль", "Password"), false, true,
+   980	                TR("необязательно", "optional"));
+   981	        if (g_tab == 1)
+   982	            if (int d = Selector(cx + cw * 0.76f, cy, cw * 0.24f, rowH, std::to_string(Cfg().maxPlayers)))
+   983	                Cfg().maxPlayers = 2 + (Cfg().maxPlayers - 2 + d + 3) % 3;
+   984	        cy += rowH + 16 * s;
+   985	
+   986	        if (g_tab == 1) {  // the host's choices for the whole game
+   987	            auto& cfg = Cfg();
+   988	            float ch = rowH * 0.75f;
+   989	            Checkbox(cx, cy, cw * 0.48f, ch, TR("Урон по напарнику", "Friendly fire"), cfg.friendlyFire);
+   990	            Checkbox(cx + cw * 0.52f, cy, cw * 0.48f, ch, TR("Общая жизнь", "Shared life"), cfg.sharedLife);
+   991	            cy += ch + 6 * s;
+   992	            bool noTeleport = !cfg.partnerTeleport, noCheats = !cfg.partnerCheats;
+   993	            if (Checkbox(cx, cy, cw * 0.48f, ch, TR("Запретить напарникам /tp и /tphere", "No /tp and /tphere for partners"), noTeleport))
+   994	                cfg.partnerTeleport = !noTeleport;
+   995	            if (Checkbox(cx + cw * 0.52f, cy, cw * 0.48f, ch, TR("Запретить чит-коды всем", "No cheat codes for anyone"), noCheats))
+---
+    70	        lastHost = ini.Get("net", "last_host", lastHost);
+    71	        lastJoin = ini.Get("net", "last_join", lastJoin);
+    72	        lastPassword = ini.Get("net", "last_password", lastPassword);
+    73	        lastPort = (uint16_t)ini.GetInt("net", "last_port", lastPort);
+    74	        chatKnown = !ini.Get("chat", "lines", "").empty() && !ini.Get("chat", "size", "").empty() &&
+    75	                    !ini.Get("chat", "keyboard", "").empty();
+    76	    }
+    77	    chatLines = std::clamp(chatLines, 3, 20);
+    78	    chatSize = std::clamp(chatSize, 0.5f, 2.0f);
+    79	    if (maxPlayers < 2 || maxPlayers > 4) maxPlayers = 2;
+    80	    if (skin < 7 || skin > 288) skin = 0;  // the game's ordinary people only (features/skins)
+    81	    if (nick.empty()) nick = "Phone";
+    82	    if (!chatKnown) Save();  // the chat's keys in the file, for the player to find
+    83	}
+    84	
+    85	void Config::Save() const {
+    86	    Ini ini;
+    87	    ini.Load(Utf8ToWide(dir + "/coop.ini"));  // keeps the player's comments and keys of later versions
+    88	    ini.Set("net", "host", host);
+    89	    ini.SetInt("net", "port", port);
+    90	    ini.Set("net", "nick", nick);
+
+=== Garages.cpp (35-65 e 715-760) ===
+    35	constexpr int kType = 0x50, kState = 0x51, kFlags = 0x52, kDoorPos = 0x38, kName = 0x48;
+    36	constexpr uint8_t kGarageInactive = 0x02, kDoorOpensUp = 0x08, kDoorClosed = 0x40;
+    37	enum : uint8_t { DOOR_SHUT = 0, DOOR_OPEN = 1, DOOR_NONE = 2 };  // NONE: the sender's door follows ours
+    38	enum : uint8_t { STATE_CLOSED = 0, STATE_OPEN = 1, STATE_CLOSING = 2, STATE_OPENING = 3, STATE_OPEN_WAITING = 4 };
+    39	constexpr int kMatrix = 0x18, kArea = 0x4B, kDriver = 0x5A0;
+    40	
+    41	struct Door {
+    42	    uint8_t their[proto::kMaxPlayers] = {DOOR_NONE, DOOR_NONE, DOOR_NONE, DOOR_NONE};
+    43	    uint8_t sent = 0xFF;    // ours, as last sent
+    44	    bool mirroring = false;  // ours follows the other game's
+    45	    bool forOther = false;   // a safe house's: held open here for another player
+    46	    bool lifted = false;     // and its door lifted while shut, to go down again after
+    47	    bool shutOnUs = false;   // a Pay 'n' Spray the other game shut on the car we ride in
+    48	};
+    49	static_assert(proto::kMaxPlayers == 4, "their's initialiser names each player");
+    50	Door g_doors[kMaxGarages];
+    51	
+    52	uint8_t* g_garages = nullptr;  // CGarages::aGarages
+    53	void* (*FindPlayerPed)(int) = nullptr;
+    54	void* (*FindPlayerVehicle)(int, bool) = nullptr;
+    55	void* (*FindPlayerWanted)(int) = nullptr;
+    56	void (*Parole)(void*) = nullptr;                    // CWanted::ClearWantedLevelAndGoOnParole
+    57	bool (*InsideGarage)(void*, CVector) = nullptr;     // CGarage::IsPointInsideGarage
+    58	float (*DistToBox)(void*, float, float) = nullptr;  // CGarage::CalcDistToGarageRectangleSquared
+    59	bool (*SlideOpen)(void*) = nullptr;                 // CGarage::SlideDoorOpen
+    60	bool (*SlideClosed)(void*) = nullptr;               // CGarage::SlideDoorClosed
+    61	
+    62	uint8_t TypeOf(const uint8_t* g) { return g[kType]; }
+    63	bool IsHideout(uint8_t t) { return (t >= 16 && t <= 18) || (t >= 24 && t <= 32) || (t >= 39 && t <= 42) || t == 45; }
+    64	// the doors a script opens and shuts (mission garages, the burglary lockup, the script-controlled ones)
+    65	bool ScriptDoor(uint8_t t) { return t == 1 || t == 14 || t == 15 || (t >= 19 && t <= 21) || t == 23; }
+   715	void Update() {
+   716	    if (g_garages && InsideGarage) OutOfShutGarage();
+   717	    for (auto it = g_handed.begin(); it != g_handed.end();)
+   718	        if (NowMs() - it->ms > 30000) TakeBack(*it, "no word of them"), it = g_handed.erase(it);
+   719	        else ++it;
+   720	}
+   721	
+   722	void TakeHostNames(std::vector<std::string> names) {
+   723	    if (names == g_hostNames || !g_garages) return;
+   724	    uint8_t their[256][proto::kMaxPlayers];  // the doors' words that came before the names, by the host's numbers
+   725	    memset(their, DOOR_NONE, sizeof their);
+   726	    for (int i = 0; i < kMaxGarages; ++i)
+   727	        if (int h = HostGarage(i); h >= 0) std::copy(std::begin(g_doors[i].their), std::end(g_doors[i].their), their[h]);
+   728	    g_hostNames = std::move(names);
+   729	    int moved = 0;
+   730	    for (int i = 0; i < kMaxGarages; ++i) {
+   731	        int h = HostGarage(i);
+   732	        moved += h != i;
+   733	        if (h >= 0) std::copy(std::begin(their[h]), std::end(their[h]), g_doors[i].their);
+   734	        else std::fill(std::begin(g_doors[i].their), std::end(g_doors[i].their), DOOR_NONE);
+   735	        g_doors[i].sent = 0xFF;
+   736	    }
+   737	    if (moved) LOGI("The host has %zu garages: %d of ours go by another number there", g_hostNames.size(), moved);
+   738	}
+   739	
+   740	void OnPeerJoin() {
+   741	    for (Door& d : g_doors) d.sent = 0xFF;
+   742	    g_sentCount.fill(-1);  // the stores' counts go to it again
+   743	}
+   744	
+   745	void OnPeerLeave(uint8_t id) {
+   746	    for (const Handed& h : g_handed)
+   747	        if (h.to == id) TakeBack(h, "its player left");
+   748	    std::erase_if(g_handed, [id](const Handed& h) { return h.to == id; });
+   749	    if (id >= proto::kMaxPlayers) return;
+   750	    for (Door& d : g_doors) d.their[id] = DOOR_NONE;
+   751	}
+   752	
+   753	// The world goes: what its stores hold is the next world's own (the PC's OnGameStarted)
+   754	void OnWorldGone() {
+   755	    g_handed.clear();
+   756	    g_partnerCars.clear();
+   757	    g_askedMs.clear();
+   758	    g_forSave.clear();
+   759	}
+   760	
+
+=== Minigames.cpp (65-95) ===
+    65	    auto* m = Field<uint8_t*>(e, kMatrix);
+    66	    return m ? *(CVector*)(m + 0x30) : CVector{};
+    67	}
+    68	void* VehicleOf(void* ped) { return ped && (Field<uint8_t>(ped, kPedFlags) & 1) ? Field<void*>(ped, kPedVehicle) : nullptr; }
+    69	bool OnOwnMission() {
+    70	    return g_missionFlag && *g_missionFlag > 0 && *g_missionFlag < kScriptSpaceSize && Var((uint32_t)*g_missionFlag) != 0;
+    71	}
+    72	// our place among the partners (the host left out): the right hand, behind, the left (the PC's PartnerSide)
+    73	float SideAngle() {
+    74	    auto& s = net::Net();
+    75	    int rank = 0;
+    76	    for (auto& [id, peer] : s.Peers()) rank += id != s.HostId() && id < s.MyId();
+    77	    return rank == 1 ? 3.14159265f : rank >= 2 ? -1.5707963f : 0.0f;
+    78	}
+    79	
+    80	// ---------------------------------------------------------------- host
+    81	struct Taking {  // a partner who plays along
+    82	    int32_t lastBeat = -1, danceTotal = 0;
+    83	    bool done = false;
+    84	};
+    85	struct Host {
+    86	    uint8_t kind = 0;
+    87	    bool joined = false, done = false;
+    88	    uint64_t holdUntil = 0;  // the minigame's end held for the partners' last points
+    89	    std::map<uint8_t, Taking> took;
+    90	} g_host;
+    91	
+    92	void SendBeat(uint8_t op, const std::function<void(Writer&)>& more = nullptr) {
+    93	    Writer w(proto::G_BEAT);
+    94	    w.U8(op);
+    95	    if (more) more(w);
+
+=== HostPage.java e Lobby.java ===
+     1	package com.sacoop.launcher;
+     2	
+     3	import java.util.Arrays;
+     4	import java.util.List;
+     5	
+     6	/**
+     7	 * «Создать игру», the PC launcher's page: the save, and the settings of the SA:COOP window (coop.ini [server], [net]
+     8	 * password, [lobby] public). Before the game starts its saves are copied (Saves.backup).
+     9	 */
+    10	final class HostPage extends Page {
+    11	    private static final int SAVE = 0, PLAYERS = 1, PASSWORD = 2, LISTED = 3, FIRE = 4, LIFE = 5, TELEPORT = 6, CHEATS = 7, START = 8;
+    12	    private static final float WIDE = 597;
+    13	
+    14	    private List<Saves.Slot> slots;
+    15	    private boolean editing;
+    16	    private String error = "";
+    17	
+    18	    HostPage() {
+    19	        focus = START;  // the settings stay from the last game
+    20	    }
+    21	
+    22	    /** The languages the list of open games may name this game with, as lobby::kLanguages of the mod has them. */
+    23	    static final String[] LANGUAGES = {"ru", "en", "es", "pt", "de", "fr", "it", "pl", "uk", "tr", "zh", "id"};
+    24	
+    25	    private static int own() {
+    26	        return Arrays.asList(LANGUAGES).indexOf(Tr.lang);
+    27	    }
+    28	
+    29	    /** the one of coop.ini, or the launcher's own */
+    30	    private int language() {
+    31	        int at = Arrays.asList(LANGUAGES).indexOf(app.ini.get("lobby", "language", ""));
+    32	        return at >= 0 ? at : own();
+    33	    }
+    34	
+    35	    @Override
+    36	    void shown() {
+    37	        slots = Saves.list(app.files());
+    38	    }
+    39	
+    40	    private int slot() {
+    41	        return app.hostSlot != 0 ? app.hostSlot : Saves.newest(slots);
+    42	    }
+    43	
+    44	    @Override
+    45	    void draw(Ui ui) {
+    46	        ui.corner("back6.jpg");
+    47	        ui.title(Tr.t("Создать игру", "Host a game"));
+    48	        CoopIni ini = app.ini;
+    49	        int players = Math.max(2, Math.min(4, ini.getInt("server", "max_players", 2)));
+    50	        String password = ini.get("net", "password", "");
+    51	        boolean listed = ini.getBool("lobby", "public", false);
+    52	
+    53	        if (row(ui, SAVE, Tr.t("Сохранение", "Save"), slot() > 0 ? Tr.t("Слот ", "Slot ") + slot() : Tr.t("Новая игра", "New game")))
+    54	            app.activity.screen.open(new SavesPage());
+    55	        if (row(ui, PLAYERS, Tr.t("Игроков", "Players"), String.valueOf(players)))
+    56	            set("server", "max_players", String.valueOf(players == 4 ? 2 : players + 1));
+    57	        String label = Tr.t("Пароль", "Password");
+    58	        if (editing ? ui.typedRow(label, password, 0, y(ui, PASSWORD), WIDE)
+    59	                    : row(ui, PASSWORD, label, password.isEmpty() ? Tr.t("Нет", "None") : "••••")) {
+    60	            app.edit(password, 32, false, t -> ini.set("net", "password", t.trim()), () -> {
+    61	                editing = false;
+    62	                ini.save();
+    63	            });
+    64	            editing = true;
+    65	        }
+    66	        if (row(ui, LISTED, Tr.t("В списке игр", "In the games list"), listed ? Tr.name(LANGUAGES[language()]) : Tr.t("Нет", "No"))) {
+    67	            // not listed, then in the launcher's own language, then in each other one, then not listed again
+    68	            int own = own(), next = listed ? (language() + 1) % LANGUAGES.length : own;
+    69	            boolean hide = listed && next == own;
+    70	            if (!hide) ini.set("lobby", "language", LANGUAGES[next]);
+    71	            set("lobby", "public", hide ? "0" : "1");
+    72	        }
+    73	        String on = Tr.t("Вкл.", "On"), off = Tr.t("Выкл.", "Off"), may = Tr.t("Можно", "Yes"), mayNot = Tr.t("Нельзя", "No");
+    74	        toggle(ui, FIRE, Tr.t("Урон по своим", "Friendly fire"), "friendly_fire", false, on, off);
+    75	        toggle(ui, LIFE, Tr.t("Общая жизнь", "Shared life"), "shared_life", false, on, off);
+    76	        toggle(ui, TELEPORT, Tr.t("/tp и /tphere", "/tp and /tphere"), "partner_teleport", true, may, mayNot);
+    77	        toggle(ui, CHEATS, Tr.t("Чит-коды", "Cheat codes"), "partner_cheats", true, may, mayNot);
+    78	
+    79	        if (ui.item(Tr.t("Создать", "Host"), 0, y(ui, START), Ui.ITEM, focus == START)) {
+    80	            focus = START;
+---
+    60	            if (!ended) list.add(g);
+    61	        }
+    62	        Collections.sort(list, (a, b) -> a.compatible() != b.compatible() ? (a.compatible() ? -1 : 1) : b.players - a.players);
+    63	        return list;
+    64	    }
+    65	
+    66	    private static Game parse(String[] f) {
+    67	        if (f.length != 10 || !f[0].equals("GAME") || !isHex(f[1], 16) || !isHex(f[2], 64) || !isHex(f[3], 16)) return null;
+    68	        Game g = new Game();
+    69	        g.id = f[1].toLowerCase(Locale.ROOT);
+    70	        g.pub = unhex(f[2]);
+    71	        g.commit = unhex(f[3]);
+    72	        if (!idOf(g.pub, g.commit).equals(g.id)) return null;  // another key with somebody's id
+    73	        try {
+    74	            g.players = Integer.parseInt(f[4]);
+    75	            g.max = Integer.parseInt(f[5]);
+    76	        } catch (NumberFormatException e) {
+    77	            return null;
+    78	        }
+    79	        if (g.max < 2 || g.max > 4 || g.players < 1 || g.players > g.max) return null;
+    80	        g.language = f[6].equals("en") ? "en" : "ru";
+    81	        g.version = text(f[7], 16);
+    82	        g.host = text(f[8], 64);
+    83	        g.mission = text(f[9], 96);
+    84	        if (g.version == null || g.host == null || g.mission == null || g.host.isEmpty()) return null;
+    85	        int slash = g.version.indexOf('/');
+    86	        g.modVersion = slash < 0 ? g.version : g.version.substring(0, slash);
+    87	        try {
+    88	            g.protocol = slash < 0 ? 0 : Integer.parseInt(g.version.substring(slash + 1));
+    89	        } catch (NumberFormatException e) {
+    90	            g.protocol = 0;
+    91	        }
+    92	        return g;
+    93	    }
+    94	
+    95	    static String idOf(byte[] pub, byte[] commit) {
+    96	        byte[] both = new byte[pub.length + commit.length];
+    97	        System.arraycopy(pub, 0, both, 0, pub.length);
+    98	        System.arraycopy(commit, 0, both, pub.length, commit.length);
+    99	        return hex(hmac("sacoop-lobby-id", both), 8);
+   100	    }
+
+=== build_launcher.py / ci_inputs.py / mod_list.py / apk_sign.py ===
+#!/usr/bin/env python3
+"""
+SA:COOP's launcher on the phone (src/android-launcher, the user's choice of 12.12: an Android screen before the game):
+its Java built into one dex, and its files, in build/launcher:
+    classes.dex                       the launcher's code (com.sacoop.launcher, minimal API 28 as the game's)
+    libsacooplauncher.so              its C++ (src/android-launcher/jni, tools/build.py launcher): the open games' requests
+    assets/sacoop/launcher/...        fonts, pictures and sounds of the PC launcher and the design
+tools/android_patch.py --launcher build/launcher puts both into the APK and makes LauncherActivity the app's icon.
+
+Needs a JDK 17 (JAVA_HOME, or E:/Android/jdk17) and the SDK's platform android-34 and build-tools (d8):
+    python tools/build_launcher.py [--test]
+--test: the launcher of a testers' APK, whose mod also takes the builds of the prerelease "test" (ModUpdate.java).
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import i18n_check
+from apk_level import APK_LEVEL
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "src" / "android-launcher"
+OUT = ROOT / "build" / "launcher"
+SDK = Path(os.environ.get("ANDROID_SDK", "E:/Android/Sdk"))
+JDK = Path(os.environ.get("JAVA_HOME", "E:/Android/jdk17"))
+ANDROID_JAR = SDK / "platforms" / "android-34" / "android.jar"
+
+
+def build_tools():
+    tools = sorted((SDK / "build-tools").glob("*"), key=lambda p: [int(x) if x.isdigit() else 0 for x in re.split(r"[.-]", p.name)])
+    if not tools:
+        sys.exit(f"no build-tools in {SDK}")
+    return tools[-1]
+
+
+def build_info(test):
+    """BuildInfo.java: the mod's version and network protocol of src/common, as the list of open games needs them"""
+    text = (ROOT / "src/common/config/version/Version.h").read_text(encoding="utf-8")
+    version = re.search(r'COOP_VERSION_STR\s+"([^"]+)"', text).group(1)
+    protocol = re.search(r"kProtocolVersion\s*=\s*(\d+)", text).group(1)
+    return ("package com.sacoop.launcher;\n\n/** made by tools/build_launcher.py from src/common/config/version/Version.h */\n"
+            f"final class BuildInfo {{\n    static final String VERSION = \"{version}\";\n    static final int PROTOCOL = {protocol}, APK_LEVEL = {APK_LEVEL};\n"
+            f"    static final boolean TEST = {'true' if test else 'false'};  // --test: a testers' APK\n\n"
+            "    private BuildInfo() {}\n}\n")
+
+
+def texts():
+    """Texts.java: what the launcher says in each other language, {English, translation, ...} of the mod's tables"""
+    keys = sorted(i18n_check.used(i18n_check.LAUNCHER))
+    out = ["package com.sacoop.launcher;\n\n/** made by tools/build_launcher.py from the mod's tables (tools/i18n_check.py) */\nfinal class Texts {\n"
+           "    static String[] of(String lang) {\n        switch (lang) {\n"]
+    tables = i18n_check.languages()
+    out += [f'            case "{lang}": return {lang.capitalize()}.T;\n' for lang in tables]
+    out.append("            default: return new String[0];\n        }\n    }\n")
+    for lang, rows in tables.items():  # a class each: only the chosen one is loaded
+        out.append(f"\n    private static final class {lang.capitalize()} {{\n        static final String[] T = {{\n")
+        out += [f'            "{k}", "{rows[k]}",\n' for k in keys if k in rows]
+        out.append("        };\n    }\n")
+    return "".join(out) + "\n    private Texts() {}\n}\n"
+
+
+def main():
+    javac = JDK / "bin" / ("javac.exe" if os.name == "nt" else "javac")
+    if not javac.exists():
+        sys.exit(f"no javac in {JDK}: set JAVA_HOME to a JDK 17")
+    if not ANDROID_JAR.exists():
+        sys.exit(f"no {ANDROID_JAR}: the SDK's platform android-34 is needed")
+    if OUT.exists():
+        shutil.rmtree(OUT)
+    gen = OUT / "gen" / "com" / "sacoop" / "launcher"
+    gen.mkdir(parents=True)
+    (gen / "BuildInfo.java").write_text(build_info("--test" in sys.argv[1:]), encoding="utf-8")
+    (gen / "Texts.java").write_text(texts(), encoding="utf-8")
+    sources = sorted(str(p) for p in (SRC / "java").rglob("*.java")) + [str(p) for p in sorted(gen.glob("*.java"))]
+    classes = OUT / "classes"
+    env = dict(os.environ, JAVA_HOME=str(JDK))
+    r = subprocess.run([str(javac), "--release", "11", "-encoding", "UTF-8", "-Xlint:-options", "-g:none",
+                        "-classpath", str(ANDROID_JAR), "-d", str(classes)] + sources, capture_output=True, text=True, env=env)
+    if r.returncode != 0:
+        sys.exit("javac failed:\n" + r.stdout + r.stderr)
+    if r.stderr.strip():
+        print(r.stderr.strip())
+    d8 = build_tools() / "lib" / "d8.jar"
+    java = JDK / "bin" / ("java.exe" if os.name == "nt" else "java")
+    class_files = [str(p) for p in classes.rglob("*.class")]
+    r = subprocess.run([str(java), "-cp", str(d8), "com.android.tools.r8.D8", "--release", "--min-api", "28",
+                        "--lib", str(ANDROID_JAR), "--output", str(OUT)] + class_files, capture_output=True, text=True, env=env)
+    if r.returncode != 0 or not (OUT / "classes.dex").exists():
+        sys.exit("d8 failed:\n" + r.stdout + r.stderr)
+    assets = OUT / "assets" / "sacoop" / "launcher"
+    shutil.copytree(SRC / "assets", assets)
+    # the C++ part (tools/build.py's target launcher): the request to an open game and the host's answer
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "build.py"), "launcher"], cwd=ROOT, capture_output=True, text=True,
+                       env=dict(os.environ, PYTHONUTF8="1"))
+    native = ROOT / "build" / "release" / "bin" / "libsacooplauncher.so"
+    if r.returncode != 0 or not native.is_file():
+        sys.exit("tools/build.py launcher failed:\n" + r.stdout[-4000:] + r.stderr[-2000:])
+    shutil.copy2(native, OUT / native.name)
+    size = sum(f.stat().st_size for f in assets.rglob("*") if f.is_file())
+    print(f"launcher: {OUT / 'classes.dex'} ({(OUT / 'classes.dex').stat().st_size} bytes), assets {size >> 10} KB")
+
+
+if __name__ == "__main__":
+    main()
+--- ci_inputs.py ---
+#!/usr/bin/env python3
+"""
+CI only: the files of the draft release "ci-inputs" that a whole APK needs, into a folder:
+
+    python tools/ci_inputs.py <folder>          (GITHUB_TOKEN and GITHUB_REPOSITORY come from the workflow)
+
+  * game.apk: the game's APK of 2.11.311, joined from its pieces game.apk.000, .001, ... (a release file must be under
+    2 GiB) and checked against game.apk.sha256 ("<sha256>  <bytes>");
+  * libAML.so, libSkyGFXMobile64.so, libJPatch64.so with its LICENSE and pc-textures.zip (android_patch.py --textures) as they are.
+The draft is never published: only the owner and the repository's own workflows see it. The token goes only to
+api.github.com: the asset's download is a redirect to a signed address that refuses a second authorization.
+"""
+import hashlib
+import json
+import os
+import sys
+import urllib.request
+from pathlib import Path
+
+TAG = "ci-inputs"
+WHOLE = ("libAML.so", "libSkyGFXMobile64.so", "libJPatch64.so", "LICENSE", "pc-textures.zip")  # LICENSE: JPatch's
+
+if len(sys.argv) != 2:
+    sys.exit(__doc__)
+out = Path(sys.argv[1])
+out.mkdir(parents=True, exist_ok=True)
+repo = os.environ["GITHUB_REPOSITORY"]
+token = os.environ["GITHUB_TOKEN"]
+
+
+def request(url, accept):
+    r = urllib.request.Request(url, headers={"User-Agent": "sa-coop-android-ci", "Accept": accept})
+    r.add_unredirected_header("Authorization", "Bearer " + token)  # not passed on to the redirect's host
+    return urllib.request.urlopen(r, timeout=600)
+
+
+def assets():
+    page = 1
+    while True:
+        with request(f"https://api.github.com/repos/{repo}/releases?per_page=100&page={page}",
+                     "application/vnd.github+json") as r:
+            rels = json.loads(r.read())
+        for rel in rels:
+            if rel["tag_name"] == TAG:
+                found = {}
+                with request(f"https://api.github.com/repos/{repo}/releases/{rel['id']}/assets?per_page=100",
+                             "application/vnd.github+json") as r:
+                    for a in json.loads(r.read()):
+                        if a["state"] == "uploaded":
+                            found[a["name"]] = a
+                return found
+        if len(rels) < 100:
+            sys.exit(f"no release {TAG}: run android_ci_inputs.py of the tests' scripts")
+        page += 1
+
+
+def fetch(asset, sink):
+    with request(asset["url"], "application/octet-stream") as r:
+        done = 0
+        while chunk := r.read(8 << 20):
+            sink(chunk)
+            done += len(chunk)
+    if done != asset["size"]:
+        sys.exit(f"{asset['name']}: {done} bytes of {asset['size']}")
+
+
+have = assets()
+for name in WHOLE:
+    with open(out / name, "wb") as f:
+        fetch(have[name], f.write)
+    print(name, have[name]["size"], "bytes")
+
+pieces = sorted(n for n in have if n.startswith("game.apk.") and n[9:].isdigit())
+assert pieces and pieces == [f"game.apk.{i:03d}" for i in range(len(pieces))], pieces
+lines = []
+fetch(have["game.apk.sha256"], lines.append)
+want, size = b"".join(lines).decode().split()
+sha = hashlib.sha256()
+with open(out / "game.apk", "wb") as f:
+    def take(chunk):
+        sha.update(chunk)
+        f.write(chunk)
+    for p in pieces:
+        fetch(have[p], take)
+    got = f.tell()
+if got != int(size) or sha.hexdigest() != want:
+    sys.exit(f"game.apk: {got} bytes, sha256 {sha.hexdigest()}, wanted {size} and {want}")
+print("game.apk", size, "bytes from", len(pieces), "pieces, sha256 matches")
+--- mod_list.py ---
+"""The mod's update for the phones' launcher: libcoop.so of a release with mod.list, which names it and is signed with the
+APK's key (src/android-launcher, ModUpdate.java).
+
+    python tools/mod_list.py build/release/bin/libcoop.so <out folder> --key <the APK's key json> [--tag v0.3.6 | --tag test]
+
+    python tools/mod_list.py --apk SA-COOP-Android-Launcher-0.3.6.1.apk <out folder> --key <key>
+apk.list of the small APK for the launcher's own update (ApkUpdate.java), the same with "apk" for "mod". Both lists go up
+after the file they name.
+
+mod.list, its first line signed (RSA PKCS#1 v1.5, SHA-256) by the second:
+    mod <version> <protocol> <apk level> <bytes> <sha256> <address>
+    sign <base64>
+Both files are attached to the release of that tag: the launcher asks .../releases/latest/download/mod.list, a testers'
+APK also .../releases/download/test/mod.list (a prerelease: it is never the latest one)."""
+import argparse
+import base64
+import hashlib
+import re
+import shutil
+import sys
+import zipfile
+from pathlib import Path
+
+from apk_level import APK_LEVEL
+from jpatch import JPATCH_SHA256, JPATCH_SIZE
+from apk_sign import load_or_make_key, rsa_sign
+
+ROOT = Path(__file__).resolve().parent.parent
+ASSETS = "https://github.com/Karimov-Akbar/sa-coop-android/releases/download/"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("mod")
+    ap.add_argument("out")
+    ap.add_argument("--key", required=True)
+    ap.add_argument("--tag", help="the release's tag, v<version of Version.h> when missing")
+    ap.add_argument("--assets", default=ASSETS, help="another address of the releases (a test's)")
+    ap.add_argument("--apk", action="store_true", help="the file is the small APK: apk.list for it")
+    args = ap.parse_args()
+    text = (ROOT / "src/common/config/version/Version.h").read_text(encoding="utf-8")
+    version = re.search(r'COOP_VERSION_STR\s+"([^"]+)"', text).group(1)
+    protocol = re.search(r"kProtocolVersion\s*=\s*(\d+)", text).group(1)
+    tag = args.tag or "v" + version
+    if tag not in ("v" + version, "test"):  # the launchers would take the file as another version than the mod says it is
+        sys.exit(f"the tag {tag} is not the mod's version {version} (Version.h)")
+    if not Path(args.key).is_file():
+        sys.exit(f"no key {args.key}: a new one would sign what no phone takes")
+    data = Path(args.mod).read_bytes()
+    kind, name = ("apk", f"SA-COOP-Android-Launcher-{version}.apk") if args.apk else ("mod", "libcoop.so")
+    if args.apk:
+        if Path(args.mod).name != name:
+            sys.exit(f"the release's file is {name}")
+        with zipfile.ZipFile(args.mod) as z:
+            if any(n.startswith("assets/texdb/") for n in z.namelist()):
+                sys.exit(f"{args.mod} is a full APK")
+            mod = z.read("lib/arm64-v8a/libcoop.so")
+    else:
+        mod = data
+        starts = [m.start() for m in re.finditer(b"\x7fELF", data)]
+        if not any(hashlib.sha256(data[i:i + JPATCH_SIZE]).hexdigest() == JPATCH_SHA256 for i in starts):
+            sys.exit(f"{args.mod} carries no JPatch (tools/build.py --jpatch)")
+    if version.encode() not in mod:
+        sys.exit(f"{args.mod} is not a build of {version}")
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    line = f"{kind} {version} {protocol} {APK_LEVEL} {len(data)} {hashlib.sha256(data).hexdigest()} {args.assets}{tag}/{name}"
+    sign = base64.b64encode(rsa_sign(load_or_make_key(args.key), line.encode("utf-8"))).decode("ascii")
+    (out / f"{kind}.list").write_bytes(f"{line}\nsign {sign}\n".encode("utf-8"))
+    if not args.apk:
+        shutil.copyfile(args.mod, out / "libcoop.so")
+    print(f"{kind}.list: {version}, protocol {protocol}, APK level {APK_LEVEL}, {len(data)} bytes")
+
+
+if __name__ == "__main__":
+    main()
+--- android_patch.py (1-140) ---
+#!/usr/bin/env python3
+"""
+Makes an APK of GTA SA 2.11.311 with AML (AndroidModLoader), which loads SA:COOP and other AML mods from
+Android/data/<package>/mods (docs/ARCHITECTURE.md).
+
+    python -I tools/android_patch.py GAME.apk OUT.apk --key KEY.json --aml libAML.so [--loader libSACOOP_loader.so]
+        [--mod build/release/bin/libcoop.so] [--skinpacks "E:/GTA COOP/package/coop/skinpacks"]
+        [--voices "E:/GTA COOP Tests/android/voices-mp3"] [--animpacks "E:/GTA COOP/package/coop/packs"]
+        [--jpatch "E:/GTA COOP Tests/android/jpatch"]
+
+What changes in the player's APK:
+  * lib/arm64-v8a/libGame.so: its dependency "libVendor_mpg123.so" becomes "libSACOOP_loader.so" (19 bytes, the same
+    length; nothing else of the game changes). The file must be the 2.11.311 one (SHA-256 below).
+  * lib/arm64-v8a/libSACOOP_loader.so and libAML.so are added: the loader starts AML once the game has started.
+  * with --mod, lib/arm64-v8a/libcoop.so too: the loader puts it into AML's folder of mods once this APK is installed,
+    and assets/coop/licenses/ the licenses of the ZeroTier core it carries
+  * with --skygfx, lib/arm64-v8a/libSkyGFXMobile64.so (SkyGFX Mobile beta 0.4, made for 2.10): the loader puts it into
+    AML's mods while [skygfx] enabled is not 0, and the mod fits it to this game in part (features/skygfx).
+  * with --jpatch FOLDER, lib/arm64-v8a/libJPatch64.so (JPatch 1.11 by RusJJ for 2.10, its file as it is, in the APK by
+    its author's leave) and its LICENSE in assets/coop/licenses: the loader puts it into AML's mods while [jpatch] enabled
+    is not 0 and the player has no copy of his own, and the mod fits it to this game in part (features/aml-compat).
+  * with --ports, the other authors' AML mods fitted to this game (third_party/mods, tools/build.py: libSAUtils64.so,
+    libGPS64.so, libMoreSettings64.so) in lib/arm64-v8a and their licences in assets/coop/licenses: the loader puts
+    one into AML's mods only in place of the player's own copy of that mod made for 2.10 (theirs becomes *.2.10.bak).
+    (one file for the player to install; a newer libcoop.so put into mods/ by hand stays until another APK).
+  * with --skinpacks, the PC mod's skin packs (<pack>/<name>.dff, .txd and peds.ide) as assets/coop/skinpacks/<pack>/...,
+    stored uncompressed: the mod reads them in place from the installed APK (shared/platform/apk), nothing is unpacked.
+  * with --voices, the skin voices made for the phone (tools/voices_mp3.py: <sex>/<scene>.mp3 and the lines' packs) as
+    assets/coop/voices/..., stored uncompressed: the game opens them as its own assets (the cutscene's track).
+  * with --animpacks, the PC mod's animation packs (<name>.ifp) as assets/coop/packs/<name>.ifp, stored uncompressed:
+    the mod reads them in place (features/anims Packs.cpp) and loads them as the PC's coop/packs.
+  * with --textures, the game's texture databases (assets/texdb/<db>/<db>.*) with the pictures of that pack in place of
+    the wrong ones the phone's files have (tools/texdb.py), stored as the game's own are.
+  * a PDALIFE copy: the call of its menu (com.android.support.Main.ServiceStart, the first instruction PDALIFE put into
+    GameActivityBase.onCreate) becomes three nops, lib/arm64-v8a/libPDALIFE.so an empty library, assets/PDALIFE.* go.
+    The menu's Java code called a native method of that library and the game closed at start without it. Its save (a
+    ZIP of files/GTASAsf10.b in assets/res1, money without end, put into the game's folder at its first start: the
+    "Resume" tile loaded it) becomes an empty ZIP: a player starts a new game (23.11).
+  * the Rockstar account's window (sign in, sign up or skip) is not shown, neither at the start nor by the "Rockstar
+    Games" tile of the menu: the game goes on as for a signed-in player (skip_sign_in, the switch of Rockstar.login in a
+    dex; 26.11). Its gates are off by the game's own assets/rockstar/SDK.config (gatesconfig type 2, "disabled": the
+    player counts as the game's owner).
+  * the game's Java loop (GameThread$ExecutorThread.guardedRun) asks GameNative.implIsInitialized() on every round
+    before its view's focus, not after it (idle_wait): without the focus it went round at full speed, and the mod sleeps
+    a frame in that native method when no frame was drawn (app/patches IdleWait.cpp; 07.12).
+  * AndroidManifest.xml: android.permission.RECORD_AUDIO for the voice chat's microphone (the game asks for none), a copy
+    of one of its own uses-permission elements with the new name (add_permission); the mod asks the player at its first use.
+    With --launcher MANAGE_EXTERNAL_STORAGE too, for the open folder of mods (OpenFolder.java; off till the player allows it).
+  * with --slim FOLDER (12.12): no game data (assets/audio, texdb, anim) and no mod packs in the APK, they go to
+    FOLDER as archives with data.list (Bundles), for the launcher to download;
+  * with --launcher (tools/build_launcher.py's build/launcher, 12.12), SA:COOP's launcher: its dex as the next
+    classesN.dex, its files under assets/sacoop/launcher stored, and LauncherActivity the app's icon (add_launcher: the
+    game's MAIN/LAUNCHER filter becomes MAIN/DEFAULT, the launcher starts the game by its name).
+  * the old signature goes, the APK is signed (scheme v2, tools/apk_sign.py) with the key of KEY.json, made on first use:
+    a phone installs an update of the game only with the same key.
+The other entries are copied byte for byte, uncompressed ones aligned to 4 bytes as zipalign does.
+"""
+import argparse
+import re
+import hashlib
+import io
+import os
+import struct
+import sys
+import zipfile
+import zlib
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import apk_sign  # noqa: E402
+import texdb  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+GAME_SHA256 = "4c6a7445e30b27afdda781302e4db9bac89c28fc1181b68b1eef16f84d6a282e"
+OLD_NEEDED, NEW_NEEDED = b"libVendor_mpg123.so", b"libSACOOP_loader.so"
+LIB = "lib/arm64-v8a/"
+SKINPACKS = "assets/coop/skinpacks/"
+VOICES = "assets/coop/voices/"
+ANIMPACKS = "assets/coop/packs/"
+LICENSES = "assets/coop/licenses/"
+# the ported mods: file, licence, author and the licence's name (the loader knows the same files)
+PORTS = {"libSAUtils64.so": ("third_party/mods/sautils/LICENSE", "SAUtils 1.6 by RusJJ", "MIT"),
+         "libGPS64.so": ("third_party/mods/gps/LICENSE", "GTA:SA GPS 1.4.2 by DK22Pac, JuniorDjjr, juicermv and RusJJ",
+                         "zlib; this is an altered version"),
+         "libMoreSettings64.so": ("third_party/mods/moresettings/LICENSE", "MoreSettings 1.6 by RusJJ", "MIT")}
+from jpatch import JPATCH, JPATCH_SHA256  # noqa: E402
+assert len(OLD_NEEDED) == len(NEW_NEEDED)
+
+
+def needed(elf: bytes):
+    """DT_NEEDED names of a little-endian ELF64 file."""
+    phoff, = struct.unpack_from("<Q", elf, 0x20)
+    phentsize, phnum = struct.unpack_from("<HH", elf, 0x36)
+    loads, dyn = [], None
+    for i in range(phnum):
+        p_type, _, p_offset, p_vaddr, _, p_filesz, _, _ = struct.unpack_from("<IIQQQQQQ", elf, phoff + i * phentsize)
+        if p_type == 1:
+            loads.append((p_vaddr, p_offset, p_filesz))
+        elif p_type == 2:
+            dyn = (p_offset, p_filesz)
+
+    def off(vaddr):
+        for va, fo, sz in loads:
+            if va <= vaddr < va + sz:
+                return fo + vaddr - va
+        raise ValueError(hex(vaddr))
+    entries, strtab = [], None
+    for k in range(dyn[1] // 16):
+        tag, val = struct.unpack_from("<qQ", elf, dyn[0] + k * 16)
+        if tag == 0:
+            break
+        if tag == 5:
+            strtab = off(val)
+        entries.append((tag, val))
+    return [elf[strtab + v:elf.index(b"\0", strtab + v)].decode() for t, v in entries if t == 1]
+
+
+def patch_game(elf: bytes) -> bytes:
+    if hashlib.sha256(elf).hexdigest() != GAME_SHA256:
+        sys.exit("libGame.so is not the one of GTA SA 2.11.311: this APK is another version")
+    old = b"\0" + OLD_NEEDED + b"\0"
+    if elf.count(old) != 1:
+        sys.exit("libGame.so: the dependency name was not found once")
+    out = elf.replace(old, b"\0" + NEW_NEEDED + b"\0")
+    names = needed(out)
+    if NEW_NEEDED.decode() not in names or OLD_NEEDED.decode() in names:
+        sys.exit(f"libGame.so: unexpected dependencies after the patch: {names}")
+    return out
+
+
+EMPTY_ZIP = b"PK\x05\x06" + bytes(18)  # an end of central directory alone: a ZIP with nothing in it
+
+
+def save_bundle(data: bytes) -> bool:
+    """PDALIFE's save: a ZIP of nothing but files/GTASAsf*.b (the game's save slots)."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = [n for n in z.namelist() if not n.endswith("/")]
+    except zipfile.BadZipFile:
+        return False

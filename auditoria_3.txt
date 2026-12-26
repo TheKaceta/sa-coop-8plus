@@ -1,0 +1,1513 @@
+=== NETID EM OBJECTS / PICKUPS / WORLDOBJECTS / LOBBY ===
+src/client/pages/connect-menu/ConnectMenu.cpp:163:    if (sc && GetKeyNameTextW((LONG)(sc << 16), name, 64) > 0) return Narrow(name);
+src/client/pages/connect-menu/ConnectMenu.cpp:381:        caption(cx, host ? Format(TR("Игроки: %d из %d", "Players: %d of %d"), 1 + (int)net.Peers().size(), Cfg().maxPlayers)
+src/client/pages/connect-menu/ConnectMenu.cpp:499:                const std::string cells[] = {game.host, what, Format(TR("%d из %d", "%d of %d"), game.players, game.max),
+src/client/pages/connect-menu/ConnectMenu.cpp:509:                    if (game.players >= game.max) {
+src/client/pages/connect-menu/ConnectMenu.cpp:649:            int& players = Cfg().maxPlayers;
+src/client/shared/game/Game.cpp:241:    if (!moved || type < 0 || type > 0x7FFF) return false;                     // the game's index is 16 bits
+src/client/shared/game/Game.h:247:        if (v) Flags() |= (1u << 10);
+src/client/shared/game/Game.h:248:        else Flags() &= ~(1u << 10);
+src/client/shared/game/Game.h:280:        PF_BULLET_PROOF = 1u << 18,
+src/client/shared/game/Game.h:281:        PF_FIRE_PROOF = 1u << 19,
+src/client/shared/game/Game.h:367:    bool SirenOn() { return (VehicleFlagsHi() >> 15) & 1; }  // bit 47 overall
+src/client/shared/game/Game.h:368:    void SetSiren(bool v) { v ? VehicleFlagsHi() |= (1u << 15) : VehicleFlagsHi() &= ~(1u << 15); }
+src/client/shared/game/Script.cpp:166:    uint16_t op = *reinterpret_cast<uint16_t*>(m_code) & 0x7FFF;
+src/client/shared/ui/renderer/Renderer.h:33:    return ((uint32_t)a << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+src/client/shared/ui/renderer/Renderer.cpp:213:                uint32_t r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+src/client/shared/ui/renderer/Renderer.cpp:578:                for (int i = 0; i < kS; ++i) sum += (src[(y * kS + j) * big + x * kS + i] >> 16) & 0xFF;
+src/client/shared/ui/renderer/Renderer.cpp:580:            bits[(y0 + y) * texW + x0 + x] = (g << 16) | (g << 8) | g;  // white of this strength: its alpha in the atlas
+src/client/shared/ui/renderer/Renderer.cpp:796:    return ((argb >> 16) & 0xFF) | (argb & 0xFF00) | ((argb & 0xFF) << 16) | (argb & 0xFF000000);
+src/client/shared/config/Config.h:25:    int maxPlayers = 2;           // host: how many play, 2 to 4
+src/client/shared/config/Config.cpp:54:    maxPlayers = std::clamp(ini.GetInt("connect", "max_players", maxPlayers), 2, proto::kMaxPlayers);
+src/client/features/fire/Fire.cpp:31:constexpr uint32_t kFireProof = 1u << 19;     // CPhysical::physicalFlags.bFireProof
+src/client/features/fire/Fire.cpp:154:        uint16_t id = sent != g_sent.end() ? sent->second.id : (uint16_t)(((Net().MyId() + 1) << 12) | (g_nextId++ & 0x0FFF));
+src/client/features/trains/Trains.cpp:69:std::map<uint32_t, Copy> g_copies;  // by owner << 16 | its id
+src/client/features/trains/Trains.cpp:168:        if (owner < 0 || (int)(it->first >> 16) == owner) RemoveCopy(it->second), it = g_copies.erase(it);
+src/client/features/trains/Trains.cpp:212:            w.U8((uint8_t)(key >> 16));
+src/client/features/trains/Trains.cpp:223:            w.U8((uint8_t)(key >> 16));
+src/client/features/trains/Trains.cpp:242:    uint32_t key = (uint32_t)from << 16 | id;
+src/client/features/cheats/Cheats.cpp:128:        own.Calm(types[ped->PedType()], (own.Hate() & 0xE) == 0xE ? 0x7FFFFF : 0x7FFFF0), ++people;
+src/client/features/props/Props.cpp:398:std::map<uint32_t, Copy> g_copies;  // (from << 16) | id
+src/client/features/props/Props.cpp:404:uint32_t Key(uint8_t from, uint16_t id) { return ((uint32_t)from << 16) | id; }
+src/client/features/mission-objects/Objects.cpp:906:constexpr uint32_t kPedPhotographed = 1u << 18;  // CPed::bHasBeenPhotographed (the second flags)
+src/client/features/discord/Discord.cpp:254:                                               "Hosting, %d of %d players"), players, Cfg().maxPlayers);
+src/client/features/waypoint/Gps.cpp:52:    uint32_t area = a & 0xFFFF, id = a >> 16;
+src/client/features/waypoint/Gps.cpp:72:            if (d < bestD) bestD = d, best = area | i << 16;
+src/client/features/waypoint/Gps.cpp:174:    if (h && i < 175 && (Ref<uint8_t>(t + 0x25) & 2) && Ref<uint16_t>(t + 0x14) == (uint16_t)(h >> 16)) {  // in use, counter
+src/client/features/waypoint/Waypoint.cpp:46:    if (!(Ref<uint8_t>(t + 0x25) & 2) || Ref<uint16_t>(t + 0x14) != (uint16_t)(h >> 16)) return false;  // in use, counter
+src/client/features/waypoint/Waypoint.cpp:62:    uint32_t key = (uint32_t)c.r << 16 | (uint32_t)c.g << 8 | c.b;
+src/client/features/lobby/Lobby.cpp:72:    g.max = Cfg().maxPlayers;
+src/client/features/lobby/Lobby.cpp:141:    if (!g_asks.empty() && Players() >= Cfg().maxPlayers) {
+src/client/features/anims/Emotes.cpp:987:    size_t custom = g_customBroken ? 0 : g_custom.size() + (g_packs.size() << 16);
+src/client/features/story/minigames/Minigames.cpp:108:    else Var(kDanceFlags) &= 0x7FFFFFFF;                                  // bit 31: the dance runs
+src/client/features/story/minigames/Minigames.cpp:364:    CVector right = PartnerSide(heading, Net().MyId(), 4.5f);
+src/client/features/story/minigames/Minigames.cpp:458:    CVector right = PartnerSide(heading * 0.0174533f, Net().MyId(), 1.8f);
+src/client/features/story/cutscene-partner/ScenePartner.cpp:124:    h ^= h >> 16, h *= 0x85EBCA6Bu, h ^= h >> 13, h *= 0xC2B2AE35u, h ^= h >> 16;
+src/client/features/story/mission-rules/MissionRules.cpp:269:constexpr int32_t kRopeVehicle = 1 << 16;  // ENV_ROPE's a: u16 the holder's net id, this bit for a vehicle, the type in bits 20-22
+src/client/features/story/mission-rules/MissionRules.cpp:762:        uint16_t there = Ref<uint16_t>(kMissionBlock + s.at - s.start) & 0x7FFF;  // the high bit is the line's NOT
+src/client/features/story/race/Race.cpp:230:        Players::Instance().GoTo(*host, at + PartnerSide(heading, Net().MyId(), 3.5f), true);
+src/client/features/story/missions/Missions.cpp:80:// a blip handle is its trace's counter << 16 | index; the engine frees an entity's blip with the entity
+src/client/features/story/missions/Missions.cpp:83:    return i < kNumTraces && (Ref<uint8_t>(Trace(i) + 0x25) & 2) && Ref<uint16_t>(Trace(i) + 0x14) == (uint16_t)(handle >> 16);
+src/client/features/story/missions/Missions.cpp:585:    uint32_t id = 0x20000000u | ((uint32_t)(int)(p[0] * 4.0f) & 0x3FFFu) << 14 | ((uint32_t)(int)(p[1] * 4.0f) & 0x3FFFu);
+src/client/features/story/missions/Missions.cpp:586:    g_areas[id] = {id, p[0], p[1], p[3], (float)((n[6] & 0xFF) << 16 | (n[7] & 0xFF) << 8 | (n[8] & 0xFF)), p[2], NowMs(), AREA_CORONA, true};
+src/client/features/story/missions/Missions.cpp:3181:        bool own = overlay::Active() && !g_madeHere.count((int)((uint32_t)i | (uint32_t)Ref<uint16_t>(t + 0x14) << 16));
+src/client/features/story/missions/Missions.cpp:4578:            CVector p = by->GetPosition() + (hv ? BesideVehicle(hv, 3.0f) : PartnerSide(host->ped->CurrentRotation(), Net().MyId(), 1.5f));
+src/client/features/story/missions/Missions.cpp:4648:        CVector at{to.x, to.y, to.z}, p = at + PartnerSide(heading, Net().MyId(), 1.5f);
+src/client/features/story/missions/Missions.cpp:4752:        if (target && (target & 0xFFFF) == i && Ref<uint16_t>(t + 0x14) == (uint16_t)(target >> 16)) continue;
+src/client/features/story/missions/Missions.cpp:5124:    CVector p = ClearSide(kAfterCredits, heading, kAfterCredits + PartnerSide(heading, Net().MyId(), 1.5f));
+src/client/features/story/missions/Missions.cpp:5250:                                                        : PartnerSide(hp->CurrentRotation(), Net().MyId(), 1.5f);
+src/client/features/story/missions/Missions.cpp:5288:                                                    : PartnerSide(hp->CurrentRotation(), Net().MyId(), 1.5f);
+src/client/features/story/missions/Missions.cpp:5591:                Call<0x6FC580>(a.id ^ 0x40000000u, (CEntity*)nullptr, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c, (uint8_t)255, &at,
+src/client/features/story/missions/Missions.cpp:5779:        Players::Instance().GoTo(*owner, at + PartnerSide(h, Net().MyId(), 3.0f, g_side.owner), true);
+src/client/features/pickups/Pickups.cpp:484:            if (i >= kNumPickups || Ref<uint16_t>(Pickup(i) + 0x1A) != (uint16_t)(h >> 16) || !Type(Pickup(i))) continue;
+src/client/entities/vehicle/Vehicles.cpp:239:        id = (uint16_t)(((Net().MyId() + 1) << 12) | (m_nextId++ & 0x0FFF));
+src/client/entities/vehicle/Vehicles.cpp:1364:        if (nv.script && !Net().IsHost() && (nv.netId >> 12) == Net().HostId() + 1 && !nv.veh->Driver() &&
+src/client/entities/ped/Peds.cpp:510:    s.extra = ped->PedFlags3() & (1u << 12) ? PedSyncState::X_WAVE : 0;  // CPed::bPartOfAttackWave
+src/client/entities/ped/Peds.cpp:699:                id = (uint16_t)(((myId + 1) << 12) | (m_nextId++ & 0x0FFF));
+src/client/entities/player/Players.h:242:game::CVector PartnerSide(float heading, uint8_t id, float apart, uint8_t leader = 0xFF);
+src/client/entities/player/Players.cpp:560:        at = host.state.pos + PartnerSide(h, Net().MyId(), 2.0f);
+src/client/entities/player/Players.cpp:573:    CVector q = v->GetPosition() + PartnerSide(h, Net().MyId(), 3.5f);
+src/client/entities/player/Players.cpp:865:    return CRGBA{(uint8_t)(rgba >> 24), (uint8_t)(rgba >> 16), (uint8_t)(rgba >> 8), 255};
+src/client/entities/player/Players.cpp:877:    return 0xFF000000u | (uint32_t)c.r << 16 | (uint32_t)c.g << 8 | c.b;
+src/client/entities/player/Players.cpp:1275:CVector PartnerSide(float heading, uint8_t id, float apart, uint8_t leader) {
+src/client/entities/player/Players.cpp:1607:            CVector q = p + PartnerSide(h, Net().MyId(), side);
+src/client/entities/player/Players.cpp:2404:    if (!pd || (Field<uint32_t>(pd, 0x34) & (1u << 10))) return;  // CPlayerPedData::m_bGroupNeverFollow
+src/client/entities/player/Players.cpp:2977:        CVector p = hpos + PartnerSide(h, Net().MyId(), 1.5f);
+src/client/entities/player/PlayerState.h:26:        B_DUP = 1 << 10,
+src/client/entities/player/PlayerState.h:27:        B_DDOWN = 1 << 11,
+src/client/entities/player/PlayerState.h:28:        B_DLEFT = 1 << 12,
+src/client/entities/player/PlayerState.h:29:        B_DRIGHT = 1 << 13,
+src/client/entities/player/PlayerState.h:30:        B_WALK = 1 << 14,
+src/client/entities/player/PlayerState.h:31:        B_SELECT = 1 << 15,
+src/client/entities/session/Flow.cpp:251:    cmd += L" --max " + std::to_wstring(cfg.maxPlayers);
+src/client/entities/session/Flow.cpp:430:    ini.SetInt("connect", "max_players", cfg.maxPlayers);
+src/client/entities/skin/SkinWeights.h:52:            uint32_t sets = (flags >> 16) & 0xFF;
+src/client/entities/skin/StoryVoice.cpp:56:constexpr uint32_t kSpeechBanks = 1024, kSpeechSounds = 400;  // a speech line's id: (bank << 16) | sound
+src/client/entities/skin/StoryVoice.cpp:89:        if (!GetFileSizeEx(file, &size) || size.QuadPart < 16 || size.QuadPart > 0x7FFFFFFF) why = "its size";
+src/client/entities/skin/StoryVoice.cpp:98:                bool known = speech ? (l.id >> 16) < kSpeechBanks && (l.id & 0xFFFF) < kSpeechSounds
+src/client/entities/skin/StoryVoice.cpp:120:    uint32_t seen = 0xFFFFFFFFu;  // (bank << 16) | sound
+src/client/entities/skin/StoryVoice.cpp:179:        uint32_t now = ((uint32_t)(uint16_t)bank << 16) | (uint16_t)sound;
+src/client/entities/skin/StoryVoice.cpp:199:                line = (want = &g_speech)->Find(((uint32_t)bank << 16) | (uint32_t)sound);
+src/common/lib/i18n/I18n.cpp:142:        if ((langId & 0x3FF) == kInfo[i].primary) return (Lang)i;
+src/common/lib/crypto/Crypto.cpp:109:        first[saltLen] = (uint8_t)(block >> 24), first[saltLen + 1] = (uint8_t)(block >> 16);
+src/common/api/nat-traversal/NatTraversal.cpp:79:        if (!ip || (h >> 24) == 127 || (h >> 16) == (169 << 8 | 254)) continue;
+src/common/api/nat-traversal/NatTraversal.cpp:106:    return (ip >> 24) == 10 || (ip >> 20) == (172 << 4 | 1) || (ip >> 16) == (192 << 8 | 168) ||
+src/common/api/nat-traversal/NatTraversal.cpp:112:    return !IsPrivateIp(ipNet) && (ip >> 16) != (169 << 8 | 254) && (ip >> 28) < 14;  // link-local, 224/4 and up
+src/common/api/nat-traversal/NatTraversal.cpp:470:    head = (head << 16) | ep.port;
+src/common/api/nat-traversal/NatTraversal.cpp:496:    uint8_t b[4] = {(uint8_t)(ipHost >> 24), (uint8_t)(ipHost >> 16), (uint8_t)(ipHost >> 8), (uint8_t)ipHost};
+src/common/api/nat-traversal/PacketShapes.cpp:30:void Put32(uint8_t* p, uint32_t v) { Put16(p, (uint16_t)(v >> 16)), Put16(p + 2, (uint16_t)v); }
+src/common/api/nat-traversal/ZtWay.cpp:53:        to.sin_addr.s_addr = (uint32_t)(game >> 16);
+src/common/api/nat-traversal/ZtWay.cpp:129:            uint64_t who = (uint64_t)from.sin_addr.s_addr << 16 | ntohs(from.sin_port), none = 0;
+src/common/api/nat-traversal/ZtWay.h:45:    std::atomic<uint64_t> m_game{0};  // ENet's socket (ip << 16 | port): the first that sent to Local()
+src/common/api/lobby/Lobby.h:43:    int players = 1, max = 2;
+src/common/api/lobby/Lobby.cpp:154:                  g.players, g.max, g.language == "ru" || !KnownLanguage(g.language) ? "ru" : "en", Hex(g.version.substr(0, 16)).c_str(),
+src/common/api/lobby/Lobby.cpp:204:    g.players = atoi(f[4].c_str()), g.max = atoi(f[5].c_str());
+src/common/api/lobby/Lobby.cpp:206:    if (g.max < 2 || g.max > 4 || g.players < 1 || g.players > g.max) return false;
+src/launcher/pages/settings/SettingsPage.cpp:46:    if (scan && GetKeyNameTextW((LONG)(scan << 16 | (extended ? 1u << 24 : 0)), name, 64) > 0) return name;
+src/launcher/pages/host/HostPage.cpp:36:        int players = std::clamp(coopcfg::GetInt("connect", "max_players", 2), 2, 4);
+src/launcher/pages/main/MainPage.cpp:41:    return std::to_wstring((bytes + (1 << 19)) >> 20) + TR(L" МБ", L" MB");
+src/launcher/pages/install/InstallPage.cpp:95:                   TR(L"Будет скачано ", L"Download size: ") + std::to_wstring((r->zipSize + (1 << 19)) >> 20) +
+src/launcher/pages/join/JoinPage.cpp:184:            g.Text(style::kCard, tx, ty, std::to_wstring(game.players) + TR(L" из ", L" of ") + std::to_wstring(game.max), c);
+src/launcher/pages/join/JoinPage.cpp:188:                if (game.players >= game.max) m_error = TR(L"В этой игре нет свободных мест.", L"This game is full.");
+src/launcher/shared/lib/zip/Zip.cpp:14:uint32_t U32(const char* p) { return (uint32_t)U16(p) | (uint32_t)U16(p + 2) << 16; }
+src/launcher/shared/lib/zip/Zip.cpp:87:    std::vector<uint8_t> w = std::vector<uint8_t>(1 << 17);
+src/launcher/shared/lib/zip/Zip.cpp:284:void Put32(std::string& s, uint32_t v) { Put16(s, (uint16_t)v), Put16(s, (uint16_t)(v >> 16)); }
+src/launcher/shared/lib/zip/Zip.cpp:300:    uint16_t time = (uint16_t)(st.wHour << 11 | st.wMinute << 5 | st.wSecond / 2);
+src/launcher/shared/gfx/Painter.cpp:57:G::Color ToColor(Colour c) { return G::Color((BYTE)(c >> 24), (BYTE)(c >> 16), (BYTE)(c >> 8), (BYTE)c); }
+src/launcher/shared/ui/Sound.cpp:63:    waveOutSetVolume(nullptr, v | (v << 16));
+src/launcher/features/update/Update.cpp:193:    uint64_t tailLen = std::min<uint64_t>(rel.zipSize, 1 << 16), tailStart = rel.zipSize - tailLen;
+src/server/shared/api/tcp-gate/TcpGate.cpp:17:    return htonl(0x7F000000u | (1 + (h >> 24) % 254) << 16 | ((h >> 8) & 0xFF) << 8 | (1 + (h & 0xFF) % 254));
+src/server/shared/api/tcp-gate/TcpGate.cpp:60:    auto it = m_friends.find((uint64_t)ip << 16 | port);
+src/server/shared/api/tcp-gate/TcpGate.cpp:107:    c.key = (uint64_t)me.sin_addr.s_addr << 16 | ntohs(me.sin_port);
+src/server/shared/api/tcp-gate/TcpGate.h:36:        uint64_t key = 0;    // its loopback socket: ip << 16 | port
+src/server/shared/api/tcp-gate/TcpGate.h:55:    std::map<uint64_t, nat::Endpoint> m_friends;  // loopback socket (ip << 16 | port) -> the friend
+src/server/shared/api/turn-relay/TurnRelay.h:61:    std::map<uint64_t, Peer> m_peers;  // key: ip << 16 | port
+src/server/shared/api/turn-relay/TurnRelay.cpp:63:    uint8_t b[4] = {(uint8_t)(v >> 24), (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v};
+src/server/shared/api/turn-relay/TurnRelay.cpp:67:    uint16_t port = ntohs(a.sin_port) ^ (uint16_t)(kMagic >> 16);
+src/server/shared/api/turn-relay/TurnRelay.cpp:69:    uint8_t v[8] = {0, 1, (uint8_t)(port >> 8), (uint8_t)port, (uint8_t)(ip >> 24), (uint8_t)(ip >> 16), (uint8_t)(ip >> 8), (uint8_t)ip};
+src/server/shared/api/turn-relay/TurnRelay.cpp:76:    out.sin_port = htons((uint16_t)(((v[2] << 8) | v[3]) ^ (kMagic >> 16)));
+src/server/shared/api/turn-relay/TurnRelay.cpp:77:    out.sin_addr.s_addr = htonl(((uint32_t)v[4] << 24 | (uint32_t)v[5] << 16 | (uint32_t)v[6] << 8 | v[7]) ^ kMagic);
+src/server/shared/api/turn-relay/TurnRelay.cpp:87:    if (n < 20 || (d[0] & 0xC0) || ((uint32_t)d[4] << 24 | d[5] << 16 | d[6] << 8 | d[7]) != kMagic) return false;
+src/server/shared/api/turn-relay/TurnRelay.cpp:269:    uint64_t key = (uint64_t)ntohl(from.sin_addr.s_addr) << 16 | ntohs(from.sin_port);
+src/server/shared/api/turn-relay/TurnRelay.cpp:328:        m_lifetime = (uint32_t)l[0] << 24 | l[1] << 16 | l[2] << 8 | l[3];
+src/server/shared/api/zt-gate/ZtGate.h:34:        uint64_t key = 0;             // that socket: ip << 16 | port
+src/server/shared/api/zt-gate/ZtGate.cpp:45:    uint64_t key = (uint64_t)ip << 16 | port;
+src/server/shared/api/zt-gate/ZtGate.cpp:84:    f.key = (uint64_t)me.sin_addr.s_addr << 16 | ntohs(me.sin_port);
+src/server/features/internet/Internet.h:70:    std::vector<uint64_t> m_probedFrom;  // addresses whose first probe went to the log (ip << 16 | port)
+src/server/features/internet/Internet.cpp:86:            uint64_t key = (uint64_t)host->receivedAddress.host << 16 | host->receivedAddress.port;
+src/server/app/entry/main.cpp:150:    cfg.maxPlayers = ini.GetInt("server", "max_players", 2);
+src/server/app/entry/main.cpp:171:        else if (a == L"--max") cfg.maxPlayers = atoi(next().c_str());
+src/server/app/server/Server.cpp:24:    if (m_cfg.maxPlayers < 1) m_cfg.maxPlayers = 1;
+src/server/app/server/Server.cpp:25:    if (m_cfg.maxPlayers > kMaxPlayers) {
+src/server/app/server/Server.cpp:26:        LOGW("В max_players указано %d, но игра поддерживает только %d игроков. Мест будет %d.", m_cfg.maxPlayers, kMaxPlayers,
+src/server/app/server/Server.cpp:28:        m_cfg.maxPlayers = kMaxPlayers;
+src/server/app/server/Server.cpp:41:    m_host = enet_host_create(&addr, (size_t)m_cfg.maxPlayers + 2, CH_COUNT, 0, 0);
+src/server/app/server/Server.cpp:66:    LOGI("Сервер \"%s\" запущен на порту %u, мест: %d%s", m_cfg.name.c_str(), m_cfg.port, m_cfg.maxPlayers,
+src/server/app/server/Server.cpp:415:    if (JoinedCount() >= m_cfg.maxPlayers) return reject("на сервере нет свободных мест", "the server is full");
+src/server/app/server/Server.cpp:561:        if ((admin || m_cfg.partnerTeleport) && m_cfg.maxPlayers > 2)
+src/server/app/server/Server.h:28:    int maxPlayers = 2;
+
+=== Players.cpp (670-760, 1520-1595, 3050-3095) ===
+   670	// copy went under the boat and behind it till its player sat or stood again; a likely cause, not seen in the game). Its
+   671	// attachment holds it, and its own game decides whether it is in the water: here there is none for it.
+   672	using BuoyancyFn = void(__fastcall*)(CPed*, void*);
+   673	BuoyancyFn g_origBuoyancy = nullptr;
+   674	void __fastcall HookPedBuoyancy(CPed* ped, void* edx) {
+   675	    if (ped && ped->AttachedTo() && ped != (CPed*)FindPlayerPed(0) && Players::Instance().FindByPed(ped)) {
+   676	        ped->PhysicalFlags() &= ~(CPhysical::PF_TOUCHING_WATER | CPhysical::PF_SUBMERGED_IN_WATER);
+   677	        return;
+   678	    }
+   679	    g_origBuoyancy(ped, edx);
+   680	}
+   681	
+   682	using ProcessControlFn = void(__fastcall*)(CPlayerPed*, void*);
+   683	ProcessControlFn g_origProcessControl = nullptr;
+   684	bool g_inRemoteContext = false;
+   685	
+   686	void __fastcall HookPlayerProcessControl(CPlayerPed* self, void* edx) {
+   687	    RemotePlayer* rp = g_inRemoteContext ? nullptr : Players::Instance().FindByPed(self);
+   688	    if (!rp) {
+   689	        g_origProcessControl(self, edx);
+   690	        return;
+   691	    }
+   692	    LocalContext saved;
+   693	    SaveLocal(saved);
+   694	    ApplyRemote(*rp);
+   695	    g_inRemoteContext = true;
+   696	    g_origProcessControl(self, edx);
+   697	    DriveBy(self);  // still under its pad and camera
+   698	    g_inRemoteContext = false;
+   699	    LeaveRemote(*rp, saved);
+   700	    // Aiming, the game turned the copy to where its owner's camera aims from where the copy stands: up to 7 degrees off.
+   701	    // A half turn on foot could also go round the other way. It faces as its owner.
+   702	    if (rp->mode == RemotePlayer::Mode::OnFoot && rp->hasState && !rp->animHeld && !self->InVehicle() &&
+   703	        !(rp->state.flags & OnFootState::F_DEAD) &&
+   704	        ((rp->state.pad.buttons & PadState::B_RS1) || std::fabs(WrapAngle(rp->state.rotation - self->CurrentRotation())) > 0.8f))
+   705	        self->CurrentRotation() = self->AimingRotation() = rp->state.rotation;
+   706	    Field<bool*>(self, 0x500) = nullptr;  // CPed::m_pGogglesState: taking its goggles off must not switch ours off
+   707	}
+   708	
+   709	// A player's gun on foot fires after the frame's processing (CTaskSimpleUseGun::SetPedPosition from
+   710	// CWorld::ProcessPedsAfterPreRender), not in its ProcessControl, and only while the gun's info its task took is that of
+   711	// the skill read then (CPed::GetWeaponSkill: a player's comes from CStats). The copy's was taken with its owner's skills
+   712	// and met ours there: with their skills for that gun apart (poor, gangster, hitman) the copy aimed and never fired, and
+   713	// neither player saw the other's shots (29.10). A shot due this frame fires in the copy's context: its skills,
+   714	// and where its owner aims instead of our camera.
+   715	using UseGunPositionFn = bool(__fastcall*)(void*, void*, CPed*);
+   716	UseGunPositionFn g_origUseGunPosition = nullptr;
+   717	bool __fastcall HookUseGunPosition(void* task, void* edx, CPed* ped) {
+   718	    // m_IsFiringGunRightHandThisFrame, m_IsFiringGunLeftHandThisFrame
+   719	    RemotePlayer* rp = g_inRemoteContext || !(Field<uint8_t>(task, 0x0D) & 3) ? nullptr : Players::Instance().FindByPed(ped);
+   720	    if (!rp || !rp->ped) return g_origUseGunPosition(task, edx, ped);
+   721	    LocalContext saved;
+   722	    SaveLocal(saved);
+   723	    ApplyRemote(*rp);
+   724	    g_inRemoteContext = true;
+   725	    bool r = g_origUseGunPosition(task, edx, ped);
+   726	    g_inRemoteContext = false;
+   727	    LeaveRemote(*rp, saved);
+   728	    return r;
+   729	}
+   730	
+   731	// The remote player's gang work (CPlayerPed::ProcessGroupBehaviour, called from its ProcessControl): recruiting this
+   732	// game's Grove members with its buttons, and the Grove gang's hate for cops from its wanted level here, which is not
+   733	// its real one. Its own game runs its gang.
+   734	using GroupBehaviourFn = void(__fastcall*)(CPlayerPed*, void*, CPad*);
+   735	GroupBehaviourFn g_origGroupBehaviour = nullptr;
+   736	void __fastcall HookGroupBehaviour(CPlayerPed* self, void* edx, CPad* pad) {
+   737	    if (!g_inRemoteContext) g_origGroupBehaviour(self, edx, pad);
+   738	}
+   739	
+   740	// Its photos are its game's (a snapshot it gets there comes over as a pickup): here CWeapon::TakePhotograph flashed
+   741	// this screen, saved it to this player's gallery and paid this player for a snapshot in this view
+   742	using TakePhotoFn = bool(__fastcall*)(void*, void*, CEntity*, CVector*);
+   743	TakePhotoFn g_origTakePhoto = nullptr;
+   744	bool __fastcall HookTakePhotograph(void* weapon, void* edx, CEntity* owner, CVector* point) {
+   745	    return !g_inRemoteContext && g_origTakePhoto(weapon, edx, owner, point);
+   746	}
+   747	
+   748	using GetInfoFn = CPlayerInfo*(__fastcall*)(CPlayerPed*, void*);
+   749	GetInfoFn g_origGetPlayerInfo = nullptr;
+   750	CPlayerInfo* __fastcall HookGetPlayerInfoForThisPlayerPed(CPlayerPed* self, void* edx) {
+   751	    if (Players::Instance().FindByPed(self)) return PlayerInfo(kRemoteSlot);
+   752	    return g_origGetPlayerInfo(self, edx);
+   753	}
+   754	
+   755	// Every PLAYER1 ped gets real-time shadow number 0, and the remote player is one too (enemies attack it). The two
+   756	// players took that shadow from each other, and the one left holding it without owning it crashed the game when it was
+   757	// deleted: CPhysical::~CPhysical returns the shadow to its owner (a world load, the game's exit). The remote player
+   758	// takes a free shadow like any other ped.
+   759	using GetShadowFn = void*(__fastcall*)(void*, void*, CPed*);
+   760	GetShadowFn g_origGetShadow = nullptr;
+  1520	}
+  1521	
+  1522	void Players::OnSessionStart() { m_lastSend = m_markSentMs = 0; }
+  1523	
+  1524	void Players::OnSessionEnd() {
+  1525	    for (auto& [id, rp] : m_remote) DestroyRemote(rp);
+  1526	    m_remote.clear();
+  1527	    // The replay is off only while online (Patches' HookTriggerReplay), and its last seconds still held the copies:
+  1528	    // PLAYER1 peds with no clothes record, whose playback crashed on 29.10 (CReplay::RestoreClothesDesc, 0x45C7D4). The
+  1529	    // same crash came on 12.11 with no log to say how; F1 after a session is the way the code leaves open (a guess).
+  1530	    if (core::IsInGame()) Call<0x45EC90>();  // CReplay::EmptyReplayBuffer: not while one plays (it checks)
+  1531	    g_ourDriveBy.clear();
+  1532	    if (g_shopCamera && core::IsPlayerReady()) Cmd(0x02EB).Run();  // RESTORE_CAMERA_JUMPCUT: the shop's driver is gone
+  1533	    g_shopCamera = false;
+  1534	    // behind the other player on its bike at that moment (OnPostProcess): "never knocked off" stayed on our player for
+  1535	    // the rest of its own game
+  1536	    if (CPlayerPed* me = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr; me && m_knockOffSaved >= 0)
+  1537	        me->PedFlags3() = (me->PedFlags3() & ~(3u << 27)) | ((uint32_t)m_knockOffSaved << 27);
+  1538	    m_knockOffSaved = -1;
+  1539	}
+  1540	
+  1541	void Players::OnPeerLeave(uint8_t id) {
+  1542	    auto it = m_remote.find(id);
+  1543	    g_leftAt[id] = it != m_remote.end() && it->second.hasState ? LeftAt{true, it->second.state.pos, it->second.state.area} : LeftAt{};
+  1544	    if (it == m_remote.end()) return;
+  1545	    DestroyRemote(it->second);
+  1546	    m_remote.erase(it);
+  1547	}
+  1548	
+  1549	void Players::OnGameStarted() {
+  1550	    Cmd(0x0501).I(0).I(1).Run();  // SET_PLAYER_CAN_DO_DRIVE_BY: passengers may shoot from the window
+  1551	    g_ourDriveBy.clear();
+  1552	    g_copyGroup = -1;  // the groups were made anew with the world (CPedGroups::Init)
+  1553	    m_knockOffSaved = -1;  // the new world's player has its own
+  1554	    m_enterReported = nullptr;
+  1555	    m_lastCar = -1;  // another world
+  1556	    m_exitReported = false;
+  1557	    // world was (re)created: our peds are gone, they will be respawned from the next states
+  1558	    for (auto& [id, rp] : m_remote) {
+  1559	        rp.ped = nullptr;
+  1560	        rp.pedHandle = -1;
+  1561	        rp.blip = 0;
+  1562	    }
+  1563	    // a reload of the host's world after its progress: back where the partner stood, as it was
+  1564	    if (flow::SavedSpot s; Net().Online() && !Net().IsHost() && flow::TakeSavedSpot(s)) {
+  1565	        CPlayerPed* me = FindPlayerPed(0);
+  1566	        int h = GetPedRef(me);
+  1567	        Cmd(0x04BB).I(s.area).Run();                          // SET_AREA_VISIBLE
+  1568	        Cmd(0x0860).I(h).I(s.area).Run();                     // SET_CHAR_AREA_VISIBLE
+  1569	        Cmd(0x03CB).F(s.x).F(s.y).F(s.z).Run();               // LOAD_SCENE: its ground first
+  1570	        Cmd(0x00A1).I(h).F(s.x).F(s.y).F(s.z - 1.0f).Run();   // SET_CHAR_COORDINATES
+  1571	        LightArea(s.area, {s.x, s.y, s.z});  // the host's world came with the light of where the host stood
+  1572	        UseStreetDoor(s.area, {s.x, s.y, s.z}, s.byDoor ? CVector{s.doorX, s.doorY, s.z} : CVector{s.x, s.y, s.z});
+  1573	        me->CurrentRotation() = me->AimingRotation() = s.heading;
+  1574	        me->Health() = s.health;
+  1575	        me->Armour() = s.armour;
+  1576	        Cmd(0x048F).I(h).Run();  // REMOVE_ALL_CHAR_WEAPONS: the host's ones came with its world
+  1577	        for (int i = 0; i < 13; ++i)
+  1578	            if (s.weapons[i] > 0) {
+  1579	                int model = WeaponModel(s.weapons[i]);
+  1580	                if (model > 0 && !IsModelLoaded(model)) LoadModelNow(model);
+  1581	                Cmd(0x01B2).I(h).I(s.weapons[i]).I(std::max(s.ammo[i], 1)).Run();  // GIVE_WEAPON_TO_CHAR
+  1582	            }
+  1583	        Cmd(0x01B9).I(h).I(s.activeWeapon).Run();  // SET_CURRENT_CHAR_WEAPON
+  1584	        if (s.carModel > 0 && IsVehicleModel(s.carModel) && HasRoom(VehiclePool(), kKeepVehicles, "vehicle") &&
+  1585	            LoadModelNow(s.carModel)) {  // the car left next to it
+  1586	            int car = -1;
+  1587	            Cmd(0x00A5).I(s.carModel).F(s.carX).F(s.carY).F(s.carZ).Out(&car).Run();  // CREATE_CAR
+  1588	            if (CVehicle* v = GetVehicle(car)) {
+  1589	                Cmd(0x0175).I(car).F(s.carHeading * 57.29578f).Run();  // SET_CAR_HEADING
+  1590	                memcpy(v->Colors(), s.carColors, 4);
+  1591	                v->Health() = s.carHealth;
+  1592	                Cmd(0x01C3).I(car).Run();  // MARK_CAR_AS_NO_LONGER_NEEDED: an ordinary car, as before
+  1593	                m_lastCar = car;
+  1594	                LOGI("The car left next to the partner (model %d) is back", s.carModel);
+  1595	            }
+  3050	                                                            "There is no room with the host. Here is your plane.")
+  3051	                            : type == VEHICLE_TYPE_HELI ? TR("Рядом с хостом нет места. Вот ваш вертолёт.",
+  3052	                                                            "There is no room with the host. Here is your helicopter.")
+  3053	                            : type == VEHICLE_TYPE_BMX ? TR("Рядом с хостом нет места. Вот ваш велосипед.",
+  3054	                                                            "There is no room with the host. Here is your bicycle.")
+  3055	                            : hv->IsBike()           ? TR("Рядом с хостом нет места. Вот ваш мотоцикл.",
+  3056	                                                          "There is no room with the host. Here is your motorbike.")
+  3057	                                                     : TR("Рядом с хостом нет места. Вот ваша машина.",
+  3058	                                                          "There is no room with the host. Here is your vehicle."));
+  3059	    LOGI("The host is in a vehicle with no seat for us (model %d): one for the partner too, we sit in it", model);
+  3060	}
+  3061	
+  3062	// a seat in the first partner's vehicle like the host's: the first free ones are for the partners before us who have
+  3063	// not sat yet (the second takes the first, the third the next). With fewer seats than that, none: on a bike both took
+  3064	// its one seat in the same second. One of our own then comes after the wait (FollowHost).
+  3065	bool Players::SeatWithFirst(int model, int rank) {
+  3066	    const RemotePlayer* first = nullptr;
+  3067	    for (auto& [id, rp] : m_remote)
+  3068	        if (id != Net().HostId() && PartnerRank(id) == 0) first = &rp;
+  3069	    NetVehicle* nv = first && first->mode == RemotePlayer::Mode::Driver ? Vehicles::Instance().Find(first->vehNetId) : nullptr;
+  3070	    CVehicle* v = nv && Vehicles::Alive(*nv) ? nv->veh : nullptr;
+  3071	    CPlayerPed* me = FindPlayerPed(0);
+  3072	    if (!v || v->ModelIndex() != model || !first->ped || !first->ped->InVehicle() || first->ped->Vehicle() != v ||
+  3073	        (v->GetPosition() - me->GetPosition()).Length() > 150.0f)
+  3074	        return false;
+  3075	    std::vector<int> open;
+  3076	    for (int i = 0; i < v->MaxPassengers() && i < 8; ++i)
+  3077	        if (!v->Passengers()[i] && !Peds::Instance().SeatClaimed(v, i) && !PlayerInSeat(v, i)) open.push_back(i);
+  3078	    size_t ahead = 0;
+  3079	    for (auto& [id, rp] : m_remote) {
+  3080	        int r = PartnerRank(id);
+  3081	        bool seated = rp.ped && rp.ped->InVehicle() && rp.ped->Vehicle() == v;
+  3082	        if (id != Net().HostId() && r >= 1 && r < rank && !seated) ++ahead;
+  3083	    }
+  3084	    if (ahead >= open.size()) return false;
+  3085	    int seat = open[ahead];
+  3086	    Cmd(0x0430).I(GetPedRef(me)).I(nv->handle).I(seat).Run();  // WARP_CHAR_INTO_CAR_AS_PASSENGER
+  3087	    ui::TheChat().AddSystem(Format(TR("Рядом с хостом нет места. Вы едете с игроком %s.",
+  3088	                                      "There is no room with the host. You are riding with %s."),
+  3089	                                   Net().PeerName(first->id).c_str()));
+  3090	    LOGI("The host is in a vehicle with no seat for us (model %d): we ride in the first partner's (seat %d)", model, seat);
+  3091	    return true;
+  3092	}
+  3093	
+  3094	// the point over rp's head the name tag hangs from (back buffer coordinates) and its fade with distance
+  3095	bool Players::TagAnchor(RemotePlayer& rp, float& sx, float& sy, float& alpha) {
+
+=== Missions.cpp (1185-1230, 1425-1525) ===
+  1185	int PartnersInGame() {
+  1186	    int n = Net().IsHost() ? 0 : 1;  // ours
+  1187	    for (auto& [id, peer] : Net().Peers()) n += id != Net().HostId() && id != Net().MyId();
+  1188	    return n;
+  1189	}
+  1190	bool GunCarMission() { return g_gunner.want && !_stricmp(g_hostMission.c_str(), "drugs4") && PartnersInGame() >= 2; }
+  1191	uint8_t FirstPartner() {
+  1192	    if (PartnerRank(Net().MyId()) == 0) return Net().MyId();
+  1193	    for (auto& [id, peer] : Net().Peers())
+  1194	        if (id != Net().HostId() && PartnerRank(id) == 0) return id;
+  1195	    return 0xFF;
+  1196	}
+  1197	bool IsGunCar(CVehicle* v) {
+  1198	    if (!v) return false;
+  1199	    if (g_gunCar.handle >= 0 && GetVehicle(g_gunCar.handle) == v) return true;
+  1200	    NetVehicle* nv = g_gunCar.netId ? Vehicles::Instance().Find(g_gunCar.netId) : nullptr;
+  1201	    return nv && nv->veh == v;
+  1202	}
+  1203	// a gunner off the partners' car while it drives on: into a seat of it, the second partner's first, rather than a fall
+  1204	bool SeatInGunCar(CPlayerPed* me) {
+  1205	    NetVehicle* nv = g_gunCar.netId ? Vehicles::Instance().Find(g_gunCar.netId) : nullptr;
+  1206	    if (!nv || !Vehicles::Alive(*nv) || nv->veh->Status() == 5) return false;  // STATUS_WRECKED
+  1207	    int seats = std::min<int>(nv->veh->MaxPassengers(), 8);
+  1208	    for (int i = 0; i < seats; ++i) {
+  1209	        int seat = (std::max(PartnerRank(Net().MyId()) - 1, 0) + i) % seats;
+  1210	        if (nv->veh->Passengers()[seat] || PlayerInSeat(nv->veh, seat)) continue;
+  1211	        Cmd(0x0430).I(GetPedRef(me)).I(nv->handle).I(seat).Run();  // WARP_CHAR_INTO_CAR_AS_PASSENGER
+  1212	        LOGI("Partners' car: off its roof into its seat %d", seat);
+  1213	        return true;
+  1214	    }
+  1215	    return false;
+  1216	}
+  1217	void ReleaseGunCar() {
+  1218	    if (g_gunCar.handle >= 0 && GetVehicle(g_gunCar.handle)) {
+  1219	        Cmd(0x02AC).I(g_gunCar.handle).I(0).I(0).I(0).I(0).I(0).Run();  // SET_CAR_PROOFS off
+  1220	        Cmd(0x01C3).I(g_gunCar.handle).Run();  // MARK_CAR_AS_NO_LONGER_NEEDED: an ordinary car of ours now
+  1221	        LOGI("Partners' car: an ordinary car now");
+  1222	    }
+  1223	    g_gunCar = {};
+  1224	}
+  1225	
+  1226	void GunnerOff(CPlayerPed* me, bool back) {
+  1227	    int h = GetPedRef(me);
+  1228	    Cmd(0x02AB).I(h).I(0).I(0).I(0).I(0).I(0).Run();  // SET_CHAR_PROOFS
+  1229	    if (!g_gunner.weapon) Cmd(0x09A3).I(0).Run();  // DRAW_CROSSHAIR
+  1230	    if (me->AttachedTo()) Cmd(0x0465).I(h).Run();  // DETACH_CHAR_FROM_CAR: the gun he held before back in hand
+  1425	                if (g_gunner.power > 20.0f) rules::Throw(g_gunner.power);
+  1426	                g_gunner.power = 0.0f;
+  1427	            }
+  1428	        }
+  1429	        return;
+  1430	    }
+  1431	    if (GunCarMission() && PartnerRank(Net().MyId()) == 0) return GunCarDriver(me);
+  1432	    if (!g_gunner.want || g_gunner.declined || !HostMissionRecent(0) || !flow::InHostWorld() || me->Health() <= 0.0f ||
+  1433	        CutsceneRunning() || SceneWatched() || NowMs() - g_gunner.triedMs < 1000)
+  1434	        return;
+  1435	    g_gunner.triedMs = NowMs();
+  1436	    if (g_gunner.car == kOnTrain) {
+  1437	        if (int train = TrainByHost(); train >= 0) GunnerOn(me, train, false);
+  1438	    } else if (GunCarMission()) {  // the first partner's car, once it drives it
+  1439	        const RemotePlayer* first = Players::Instance().Get(FirstPartner());
+  1440	        NetVehicle* nv = first && first->mode == RemotePlayer::Mode::Driver ? Vehicles::Instance().Find(first->vehNetId) : nullptr;
+  1441	        if (nv && Vehicles::Alive(*nv) && nv->veh->ModelIndex() == kGunCarModel && nv->veh->Status() != 5) {
+  1442	            g_gunCar.netId = nv->netId;
+  1443	            GunnerOn(me, nv->handle, true);
+  1444	        }
+  1445	    } else if (NetVehicle* nv = Vehicles::Instance().Find(g_gunner.car); nv && Vehicles::Alive(*nv)) {
+  1446	        GunnerOn(me, nv->handle, false);
+  1447	    }
+  1448	}
+  1449	
+  1450	// "Shared life" (the host's choice creating the game, 0.3.3): a partner's death fails the host's story mission as the
+  1451	// host's own would. FAIL_CURRENT_MISSION alone brings the mission back from its main part to its cleanup with no
+  1452	// "mission failed"; the death-arrest flag (CRunningScript +0xD4, read by HAS_DEATHARREST_BEEN_EXECUTED) sends it through
+  1453	// its failed part first, as a death does.
+  1454	std::map<uint8_t, bool> g_deadBefore;
+  1455	void SharedLifeUpdate() {
+  1456	    for (auto& [id, rp] : Players::Instance().All()) {
+  1457	        bool dead = rp.hasState && (rp.state.flags & OnFootState::F_DEAD);
+  1458	        bool was = std::exchange(g_deadBefore[id], dead);
+  1459	        void* s = dead && !was && Net().SharedLife() && HostOnMission() ? FindMissionScript() : nullptr;
+  1460	        if (!s || !StoryMission(s)) continue;
+  1461	        Field<uint8_t>(s, 0xD4) = 1;  // m_DoneDeathArrest
+  1462	        Cmd(0x045C).Run();            // FAIL_CURRENT_MISSION
+  1463	        ui::TheChat().AddSystem(Format(TR("Игрок %s погиб. Миссия провалена.",
+  1464	                                          "%s died. Mission failed."), Net().PeerName(id).c_str()));
+  1465	        LOGI("Shared life: player %d died, %.8s fails", id, Field<char[8]>(s, 0x08));
+  1466	    }
+  1467	}
+  1468	
+  1469	// Without "Shared life" the host's death fails its story mission only when no partner is alive in its world (the players'
+  1470	// choice, 31.10): otherwise the host gets up beside a partner a moment later and plays on, as a partner already does
+  1471	// beside the host (Players: HookRestorePlayer). CGameLogic::Update calls CPlayerInfo::KillPlayer every frame its player
+  1472	// lies dead; kept PLAYING (no PLAYERSTATE_HAS_DIED), the mission's death-arrest (CRunningScript::DoDeathArrestCheck) never
+  1473	// runs. CGameLogic still marks the game WASTED and brings CJ back at a hospital 3 s after the last of those calls: the
+  1474	// revive sets it PLAYING again. Not the game's own resurrection (RestorePlayerStuffDuringResurrection): it clears the
+  1475	// people, cars and fires of 4 km around and the wanted level, and its respawn passes 12 hours and takes $100.
+  1476	struct Down {
+  1477	    bool on = false;
+  1478	    uint8_t by = 0xFF;     // the partner to get up beside
+  1479	    uint64_t sinceMs = 0;  // dead since
+  1480	    uint64_t fadeMs = 0;   // the screen going dark since
+  1481	} g_down;
+  1482	
+  1483	// The one chosen at the fall while it lives, else the nearest, one in our interior before the others: with two or three
+  1484	// partners the first by number could be across the map, and the host got up there, away from its mission (10.11 audit).
+  1485	const RemotePlayer* LivingPartner(uint8_t prefer) {
+  1486	    CPlayerPed* me = FindPlayerPed(0);
+  1487	    const RemotePlayer* best = nullptr;
+  1488	    float bestD = 0.0f;
+  1489	    for (auto& [id, rp] : Players::Instance().All()) {
+  1490	        if (!rp.ped || !rp.hasState || (rp.state.flags & OnFootState::F_DEAD)) continue;
+  1491	        if (id == prefer) return &rp;
+  1492	        float d = !me ? 0.0f : (rp.state.pos - me->GetPosition()).Length() + (rp.state.area != PlayerArea(me) ? 1e6f : 0.0f);
+  1493	        if (!best || d < bestD) best = &rp, bestD = d;
+  1494	    }
+  1495	    return best;
+  1496	}
+  1497	
+  1498	using KillPlayerFn = void(__fastcall*)(void*, void*);
+  1499	KillPlayerFn g_origKillPlayer = nullptr;
+  1500	void __fastcall HookKillPlayer(void* info, void* edx) {
+  1501	    void* s = info == &PlayerInfos()[0] && Net().Online() && Net().IsHost() && !Net().SharedLife() ? FindMissionScript() : nullptr;
+  1502	    if (const RemotePlayer* rp = s && StoryMission(s) ? LivingPartner(g_down.by) : nullptr) {
+  1503	        if (!g_down.on) {
+  1504	            g_down = {true, rp->id, NowMs(), 0};
+  1505	            ui::TheChat().AddSystem(TR("Вы погибли. Сейчас вы появитесь рядом с напарником.",
+  1506	                                       "You died. You will appear next to your partner in a moment."));
+  1507	            LOGI("Down in the mission (%.8s): getting up beside player %d", Field<char[8]>(s, 0x08), rp->id);
+  1508	        }
+  1509	        return;
+  1510	    }
+  1511	    if (g_down.on) LOGI("Down with no partner alive: the mission fails as the game has it");
+  1512	    g_down = {};
+  1513	    g_origKillPlayer(info, edx);
+  1514	}
+  1515	
+  1516	// alive again beside the partner, as the game's respawn makes CJ (CPlayerPed::SetInitialState and the rest), with what
+  1517	// he had: his guns, his stars, the clock
+  1518	void Revive(CPlayerPed* me, const RemotePlayer& rp) {
+  1519	    CPed* pp = rp.ped;
+  1520	    float rot = rp.state.rotation;
+  1521	    CVector side = pp->InVehicle() && pp->Vehicle() && pp->Vehicle()->Matrix() ? pp->Vehicle()->Matrix()->right * 2.5f
+  1522	                                                                             : CVector{std::cos(rot), std::sin(rot), 0.0f} * 1.5f;
+  1523	    CVector from = me->GetPosition(), to = pp->GetPosition() + side;
+  1524	    Cmd(0x04BB).I(rp.state.area).Run();         // SET_AREA_VISIBLE: its floor loads with the scene
+  1525	    Cmd(0x03CB).F(to.x).F(to.y).F(to.z).Run();  // LOAD_SCENE: the screen is dark
+
+=== ScenePartner.h ===
+     1	#pragma once
+     2	// The partner's character in the host's cutscenes: where it is in each shot and what it does there.
+     3	// The host's game picks the spot (the partner's follows) from the cutscene camera, the actors and what is drawn
+     4	// around CJ (cutscene sets often have no collision): a chair, sofa or steps (sits down), a wall behind it (leans on
+     5	// it, maybe smoking) or free floor (stands about), always on CJ's floor, inside the frame, seen by the camera and
+     6	// covering nobody, out of the way of the scene's people and cars, and so for the whole shot: the cutscene camera's
+     7	// spline and the animation tracks tell how the shot goes on.
+     8	#include <cstdint>
+     9	#include <string>
+    10	
+    11	#include "shared/game/Game.h"
+    12	
+    13	namespace coop::scene {
+    14	
+    15	// POSE_WALK: along with CJ, behind him to one side (act: 0 left, 1 right, 2 right behind), as his root track goes
+    16	// POSE_CAR: riding in a car of the scene, Spot::ground in the car's own frame, Spot::act the car's cutscene object
+    17	// POSE_WAY: along the way of the scene (cutscene_ways.txt, in coop.asi), each game by its own CJ's clock
+    18	enum Pose : uint8_t { POSE_STAND, POSE_LEAN, POSE_SIT, POSE_STEP, POSE_HIDDEN, POSE_WALK, POSE_CAR, POSE_WAY };
+    19	
+    20	struct Spot {
+    21	    game::CVector ground;  // where the feet are
+    22	    float heading = 0;     // radians
+    23	    Pose pose = POSE_STAND;
+    24	    uint8_t act = 0;       // which animation of the pose
+    25	    bool walk = false;     // walked to from the spot before (the host found the way free), not a jump
+    26	    bool viaSet = false;   // the walk turns once at via, round what stands on the straight line (a table, a sofa)
+    27	    game::CVector via;
+    28	    uint8_t rank = 0;      // which partner it is for (ForRank)
+    29	    uint8_t seats = 0;     // POSE_CAR: seats free for the next partners,
+    30	    game::CVector seat[2];  // as Spot::ground
+    31	};
+    32	
+    33	// A cutscene is being loaded: the partner's animations, the cigarette and what the map needs for this scene are loaded
+    34	// with it (streaming is slow once the cutscene runs, and takes no animation files at all).
+    35	void Prepare(const char* cutscene);
+    36	// Looks at the frame being drawn: on a cut to another shot the spot is chosen again. Call it from the render
+    37	// hook while a cutscene runs: only then does the screen projection match the camera of the shot.
+    38	void Analyse();
+    39	// host: the spot just chosen and the moment (the camera's clock, ms) its shot begins, once per shot
+    40	bool TakeDecision(Spot& s, float& at);
+    41	// partner: the host's choices; Follow (instead of Analyse) takes each on when this game's cutscene gets there
+    42	void FollowSpot(const Spot& s, float at);
+    43	void Follow();
+    44	// The spot for the current shot. False: no cutscene with CJ (yet) to place the partner in.
+    45	bool CurrentSpot(Spot& out);
+    46	// The scene's CJ ("csplay"): the cutscene object of model 1, or the one of the story's CJ's skin that plays his animation
+    47	// (features/skins). Null: none (yet).
+    48	game::CEntity* Hero();
+    49	int ShotNumber();                     // grows with every new shot
+    50	float ShotLeftMs();                   // until the current shot's cut, by the camera's spline; -1 unknown
+    51	const char* Describe(const Spot& s);  // "lean GANGS/leanIDLE", for logs
+    52	// The spot as the host's game chose it is the first partner's: the next partners' stand by it, the same in all games
+    53	Spot ForRank(Spot s, int rank);
+    54	// Keeps the ped on the spot with the spot's animation. Call every frame while the cutscene runs.
+    55	void Hold(game::CPed* ped, const Spot& s);
+    56	// The cutscene is over: animations, props and freezing off for every ped that was held.
+    57	void ReleaseAll();
+    58	
+    59	// Review harness (tools/cs_map.py draws them): the last shot (camera, CJ, actors, every spot tried and why it
+    60	// was dropped) and the collision around CJ (buildings and objects, in world coordinates).
+    61	void DumpShot(const std::string& path);
+    62	void DumpWorld(const std::string& path);
+    63	game::CVector LastCj();
+    64	
+    65	}  // namespace coop::scene
+
+=== SteamWay.cpp (1-180) ===
+     1	#include "shared/lib/steam/SteamWay.h"
+     2	
+     3	#include <ws2tcpip.h>
+     4	#include <mswsock.h>
+     5	
+     6	#include <vector>
+     7	
+     8	#include "common/lib/log/Log.h"
+     9	#include "common/lib/util/Util.h"
+    10	#include "shared/lib/steam/Steam.h"
+    11	
+    12	namespace coop::steam {
+    13	
+    14	namespace {
+    15	
+    16	class OverSteam : public Carrier {
+    17	public:
+    18	    bool Send(uint64_t to, const void* data, uint32_t len) override { return steam::Send(to, data, len); }
+    19	    void Receive(std::vector<std::pair<uint64_t, std::vector<uint8_t>>>& out) override {
+    20	        out.clear();
+    21	        std::vector<Message> in;
+    22	        steam::Receive(in);
+    23	        for (Message& m : in) out.emplace_back(m.from, std::move(m.data));
+    24	    }
+    25	    bool Allowed(uint64_t from) override { return steam::InLobby(from); }
+    26	    void Forget(uint64_t peer) override { steam::Forget(peer); }
+    27	};
+    28	
+    29	constexpr uint64_t kIdleMs = 60000;  // a gate's player silent this long is let go (ENet pings every second)
+    30	constexpr size_t kMaxPlayers = 8;
+    31	
+    32	SOCKET Udp(uint32_t ip) {
+    33	    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    34	    if (s == INVALID_SOCKET) return s;
+    35	    sockaddr_in a{};
+    36	    a.sin_family = AF_INET;
+    37	    a.sin_addr.s_addr = htonl(ip);
+    38	    if (bind(s, (sockaddr*)&a, sizeof a) != 0) {
+    39	        closesocket(s);
+    40	        return INVALID_SOCKET;
+    41	    }
+    42	    u_long nonBlocking = 1;
+    43	    ioctlsocket(s, FIONBIO, &nonBlocking);
+    44	    BOOL reset = FALSE;  // an ICMP "port unreachable" must not fail the next reads (the server restarting)
+    45	    DWORD got = 0;
+    46	    WSAIoctl(s, SIO_UDP_CONNRESET, &reset, sizeof reset, nullptr, 0, &got, nullptr, nullptr);
+    47	    return s;
+    48	}
+    49	
+    50	uint16_t PortOf(SOCKET s) {
+    51	    sockaddr_in a{};
+    52	    int len = sizeof a;
+    53	    getsockname(s, (sockaddr*)&a, &len);
+    54	    return ntohs(a.sin_port);
+    55	}
+    56	
+    57	}  // namespace
+    58	
+    59	Carrier& SteamCarrier() {
+    60	    static OverSteam carrier;
+    61	    return carrier;
+    62	}
+    63	
+    64	Tunnel::Tunnel(uint64_t host, Carrier& carrier) : m_carrier(carrier), m_host(host) {
+    65	    m_sock = Udp(INADDR_LOOPBACK);
+    66	    if (m_sock == INVALID_SOCKET) {
+    67	        LOGW("Steam: the tunnel's socket did not open (%d)", WSAGetLastError());
+    68	        return;
+    69	    }
+    70	    m_port = PortOf(m_sock);
+    71	    m_thread = std::thread([this] { Run(); });
+    72	}
+    73	
+    74	Tunnel::~Tunnel() {
+    75	    m_quit = true;
+    76	    if (m_thread.joinable()) m_thread.join();
+    77	    if (m_sock != INVALID_SOCKET) closesocket(m_sock);
+    78	    m_carrier.Forget(m_host);
+    79	}
+    80	
+    81	ENetAddress Tunnel::Local() const {
+    82	    ENetAddress a{};
+    83	    a.host = htonl(INADDR_LOOPBACK);  // ENet keeps the address in network order, the port in the host's
+    84	    a.port = m_port;
+    85	    return a;
+    86	}
+    87	
+    88	void Tunnel::Run() {
+    89	    std::vector<uint8_t> buf(65536);
+    90	    std::vector<std::pair<uint64_t, std::vector<uint8_t>>> in;
+    91	    sockaddr_in enet{};
+    92	    bool known = false;  // ENet's socket, from its first datagram
+    93	    while (!m_quit) {
+    94	        fd_set fds;
+    95	        FD_ZERO(&fds);
+    96	        FD_SET(m_sock, &fds);
+    97	        timeval wait{0, 2000};
+    98	        if (select(0, &fds, nullptr, nullptr, &wait) > 0) {
+    99	            for (;;) {
+   100	                sockaddr_in from{};
+   101	                int fromLen = sizeof from;
+   102	                int n = recvfrom(m_sock, (char*)buf.data(), (int)buf.size(), 0, (sockaddr*)&from, &fromLen);
+   103	                if (n <= 0) break;
+   104	                if (from.sin_addr.s_addr != htonl(INADDR_LOOPBACK)) continue;  // this game's ENet alone
+   105	                enet = from, known = true;
+   106	                m_carrier.Send(m_host, buf.data(), (uint32_t)n);
+   107	            }
+   108	        }
+   109	        m_carrier.Receive(in);
+   110	        for (auto& [from, data] : in)
+   111	            if (from == m_host && known) sendto(m_sock, (const char*)data.data(), (int)data.size(), 0, (sockaddr*)&enet, sizeof enet);
+   112	    }
+   113	}
+   114	
+   115	Gate::Gate(uint16_t serverPort, Carrier& carrier) : m_carrier(carrier), m_serverPort(serverPort) {
+   116	    m_thread = std::thread([this] { Run(); });
+   117	}
+   118	
+   119	Gate::~Gate() {
+   120	    m_quit = true;
+   121	    if (m_thread.joinable()) m_thread.join();
+   122	    for (auto& [id, peer] : m_peers) {
+   123	        closesocket(peer.sock);
+   124	        m_carrier.Forget(id);
+   125	    }
+   126	}
+   127	
+   128	SOCKET Gate::Open(uint64_t player) {
+   129	    // the player's own address 127.x.y.z of its id: never 127.0.0.1, the host's own game
+   130	    uint32_t mix = (uint32_t)(player ^ (player >> 32)) * 2654435761u;
+   131	    for (int tries = 0; tries < 16; ++tries, mix += 0x10001) {
+   132	        uint32_t ip = 0x7F000000 | (mix & 0x00FFFFFF);
+   133	        if ((ip & 0x00FFFF00) == 0 || (ip & 0xFF) == 0 || (ip & 0xFF) == 0xFF) continue;
+   134	        bool taken = false;
+   135	        for (auto& [id, peer] : m_peers) {
+   136	            sockaddr_in a{};
+   137	            int len = sizeof a;
+   138	            getsockname(peer.sock, (sockaddr*)&a, &len);
+   139	            taken |= ntohl(a.sin_addr.s_addr) == ip;
+   140	        }
+   141	        if (taken) continue;
+   142	        SOCKET s = Udp(ip);
+   143	        if (s == INVALID_SOCKET) continue;
+   144	        sockaddr_in server{};
+   145	        server.sin_family = AF_INET;
+   146	        server.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+   147	        server.sin_port = htons(m_serverPort);
+   148	        if (connect(s, (sockaddr*)&server, sizeof server) == 0) return s;  // the server's datagrams alone come back
+   149	        closesocket(s);
+   150	    }
+   151	    LOGW("Steam: no local address for a player (%d)", WSAGetLastError());
+   152	    return INVALID_SOCKET;
+   153	}
+   154	
+   155	void Gate::Run() {
+   156	    std::vector<uint8_t> buf(65536);
+   157	    std::vector<std::pair<uint64_t, std::vector<uint8_t>>> in;
+   158	    while (!m_quit) {
+   159	        m_carrier.Receive(in);
+   160	        uint64_t now = NowMs();
+   161	        for (auto& [from, data] : in) {
+   162	            auto it = m_peers.find(from);
+   163	            if (it == m_peers.end()) {
+   164	                if (m_peers.size() >= kMaxPlayers || !m_carrier.Allowed(from)) continue;
+   165	                SOCKET s = Open(from);
+   166	                if (s == INVALID_SOCKET) continue;
+   167	                it = m_peers.emplace(from, Peer{s, now}).first;
+   168	                m_count = m_peers.size();
+   169	                LOGI("Steam: a player came through Steam (%u now)", (unsigned)m_peers.size());
+   170	            }
+   171	            it->second.heardMs = now;
+   172	            send(it->second.sock, (const char*)data.data(), (int)data.size(), 0);
+   173	        }
+   174	        if (m_peers.empty()) {
+   175	            Sleep(2);
+   176	            continue;
+   177	        }
+   178	        fd_set fds;
+   179	        FD_ZERO(&fds);
+   180	        for (auto& [id, peer] : m_peers) FD_SET(peer.sock, &fds);
+
+=== Lobby.h / Lobby.cpp (server+client) ===
+     1	#pragma once
+     2	// The list of open games (the launcher's «Подключиться»): a host that lets strangers in announces its game on a topic of
+     3	// the signalling servers, a player asks on the game's own topic to be let in, the host answers in its game, and the
+     4	// invite code goes to that player alone, sealed for its key. Nobody's address is in the list: only the code holds the
+     5	// host's, and a stranger gets it after the host said yes.
+     6	//
+     7	// Every field is hex or a number: the servers' JSON escapes quotes, tabs and <>&, and the signalling code reads the
+     8	// message text as it stands (MessageText in NatTraversal.cpp).
+     9	#include <cstdint>
+    10	#include <string>
+    11	#include <vector>
+    12	
+    13	#include "common/lib/crypto/Crypto.h"
+    14	
+    15	namespace coop::lobby {
+    16	
+    17	// 2 since 09.12.2026: the id comes from the host's key and the end of a game carries the host's proof (the security
+    18	// check of 09.12: anybody could take a listed game's id with a key of its own, or end it). Format 1 is not read.
+    19	constexpr const char* kTopic = "sacoop-lobby-2";
+    20	// The servers count a visitor's messages a day (ntfy.sh takes 250 and answers 429 after), and the invite code's signalling
+    21	// goes through the same servers from the same address: a repeat every 150 s is ten hours of hosting there.
+    22	constexpr int kAnnounceEverySec = 150;  // the host repeats its game this often
+    23	constexpr int kChangeGapSec = 5;        // and says a change (players, its save) no sooner than this after the last time
+    24	constexpr int kKeptSec = 330;           // a game not repeated for this long has ended: one lost repeat is not an end
+    25	constexpr size_t kMaxName = 20, kMaxMission = 48;
+    26	
+    27	constexpr size_t kSecretLen = 16, kCommitLen = 8;
+    28	
+    29	// The languages a host may name for its game in the list (#223), so that players find their own: "es". RU and EN go in
+    30	// the message as they always did. Another one goes as EN with its tag before the mission ("[ES] Big Smoke"): the games of
+    31	// 0.3.6 know the two only, and show that text as it stands.
+    32	constexpr const char* kLanguages[] = {"ru", "en", "es", "pt", "de", "fr", "it", "pl", "uk", "tr", "zh", "id"};
+    33	bool KnownLanguage(const std::string& code);
+    34	std::string LanguageTag(const std::string& code);   // "ES"
+    35	std::string LanguageName(const std::string& code);  // "Español" (UTF-8), as its speakers write it
+    36	// the next one in that order, round to the first
+    37	std::string NextLanguage(const std::string& code, int step);
+    38	
+    39	struct Game {
+    40	    std::string id;                     // 16 hex digits of the key and the commitment (IdOf): the requests' topic
+    41	    uint8_t pub[crypto::kPubLen] = {};  // the host's key for the session: only its answers open
+    42	    uint8_t commit[kCommitLen] = {};    // of the host's end secret: only the host can end its game in the list
+    43	    int players = 1, max = 2;
+    44	    std::string language;               // one of kLanguages: the host's
+    45	    std::string version;                // the host's mod ("0.3.6")
+    46	    std::string host, mission;          // the host's nickname, its mission's title or a new game's (UTF-8)
+    47	};
+    48	// The host's session: a new key, a new end secret, the commitment to it and the id of both. Another key cannot come with
+    49	// a listed id (Parse checks it), and the end needs the secret only the host has.
+    50	struct Session {
+    51	    crypto::KexPair pair;
+    52	    uint8_t secret[kSecretLen] = {};
+    53	    Game game;  // id, pub and commit filled
+    54	};
+    55	Session NewSession();
+    56	std::string IdOf(const uint8_t pub[crypto::kPubLen], const uint8_t commit[kCommitLen]);
+    57	
+    58	struct End {
+    59	    std::string id;
+    60	    uint8_t secret[kSecretLen] = {};
+    61	};
+    62	std::string Announce(const Game& g);
+    63	std::string Gone(const Session& s);  // the host stopped: its game leaves the list at once
+    64	// The end of a game whose process did not live to send it (it fell, or was closed at once): the words of the end lie in a
+    65	// file from the game's start in the list, and go when the game stops or at the next start of the mod or the launcher.
+    66	// Of nine games of an evening two were ended (12.12.2026), and a host that fell five times in ten minutes stood in the
+    67	// list five times.
+    68	constexpr const wchar_t* kEndFile = L"open_game.txt";  // in the mod's folder; the phone's launcher has the name too
+    69	void KeepEnd(const std::wstring& file, const Session& s);
+    70	// Sends the end the file holds, if any, and removes the file once a server took it: on a thread, or waiting for it no
+    71	// longer than waitMs. False when there is nothing to send.
+    72	bool SendEnd(const std::wstring& file, int waitMs = 0);
+    73	// A message of kTopic: a game (true), or the end of one (end.id filled). False for anything else.
+    74	bool Parse(const std::string& text, Game& game, End& end);
+    75	bool Ends(const End& end, const Game& game);  // the end's secret is the one the game committed to
+    76	
+    77	// A game of the list as a player sees it: its mod's version and network protocol taken apart
+    78	struct Listed : Game {
+    79	    std::string modVersion;  // "0.3.6"
+    80	    int protocol = 0;        // the host's network protocol: another one cannot connect
+    81	    bool Compatible() const;
+    82	};
+    83	// The open games in the messages of kTopic from every server at once (the launcher's list and the one of the mod's F9
+    84	// window): the latest message of each game, none that ended (an end seen on one server holds against its announcements
+    85	// on another), the ones that can be joined first, then the fuller ones (somebody plays there).
+    86	std::vector<Listed> Collect(const std::vector<std::string>& messages);
+    87	
+    88	// The invite link (15.12.2026): a request to join a game that need not be in the list. It holds the game's id and its
+    89	// host's key for this run of the server, no code, address, password or nickname: whoever has it asks, the host lets each
+    90	// one in or not, and a new server is a new key. The site's page hands it on as sacoop://join?g=<id>&k=<key>.
+    91	std::string Link(const Game& g);
+    92	// A link of either form, alone or in the message it came with: 1 (id and pub filled), 0 no link there, -1 a cut or an old one
+    93	int ParseLink(const std::string& text, Game& game);
+    94	constexpr uint32_t kLinkMessage = 0x4B4E494C;  // WM_COPYDATA's dwData: the launcher gives a link to a running game or launcher
+    95	
+    96	// A player's request: its nickname, the topic of the answer (random, the player's alone) and its key for this request
+    97	struct Ask {
+    98	    std::string nickname, reply;
+    99	    uint8_t pub[crypto::kPubLen] = {};
+   100	};
+   101	std::string AskTopic(const std::string& id);
+   102	std::string ReplyTopic(const std::string& reply);
+   103	std::string FormatAsk(const Ask& a);
+   104	bool ParseAsk(const std::string& text, Ask& a);
+   105	
+   106	// The host's answer, sealed both ways (an answer of someone else's opens neither yes nor no): yes carries the code and
+   107	// the game's password, which the player let in needs as well
+   108	std::string Answer(const crypto::KexPair& host, const Ask& ask, const std::string& id, bool yes, const std::string& code,
+   109	                   const std::string& password);
+   110	// The asking player's side: 1 yes (code and password filled), 0 no, -1 not this host's answer to this request, or one
+   111	// whose code is no invite code or whose password holds a control character
+   112	int OpenAnswer(const crypto::KexPair& mine, const Ask& ask, const uint8_t hostPub[crypto::kPubLen], const std::string& id,
+   113	               const std::string& text, std::string& code, std::string& password);
+   114	
+   115	}  // namespace coop::lobby
+
+=== Server.cpp (110-420 e 830-965) ===
+   110	                if (p.used && !p.joined && NowMs() - p.connectTime > 10000)
+   111	                    Kick(p, "клиент не прислал приветствие", "the client sent no greeting");
+   112	        }
+   113	    }
+   114	    for (auto& p : m_players)
+   115	        if (p.used && p.peer) enet_peer_disconnect(p.peer, proto::kByeServerStops);  // its partners do not try to come back
+   116	    enet_host_flush(m_host);
+   117	    // The goodbye is a datagram: a lost one left a partner a timeout, and it tried for a minute to come back (a test of
+   118	    // 07.12). Its acknowledgement is waited for, half a second at most.
+   119	    for (uint64_t until = NowMs() + 500; NowMs() < until;) {
+   120	        bool open = false;
+   121	        for (auto& p : m_players) open |= p.used && p.peer && p.peer->state != ENET_PEER_STATE_DISCONNECTED;
+   122	        ENetEvent ev;
+   123	        if (!open) break;
+   124	        if (enet_host_service(m_host, &ev, 20) > 0 && ev.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(ev.packet);
+   125	    }
+   126	    m_internet.Stop();
+   127	    enet_host_destroy(m_host);
+   128	    m_host = nullptr;
+   129	    net::Shutdown();
+   130	    WaitProfileWrites();  // the last profiles reach the disk before the process ends
+   131	    LOGI("Сервер остановлен");
+   132	}
+   133	
+   134	void Server::QueueConsoleCommand(const std::string& line) {
+   135	    std::lock_guard<std::mutex> lock(m_cmdMutex);
+   136	    m_cmdQueue.push_back(line);
+   137	}
+   138	
+   139	void Server::Service() {
+   140	    ENetEvent ev;
+   141	    int rc = enet_host_service(m_host, &ev, 5);
+   142	    while (rc > 0) {
+   143	        switch (ev.type) {
+   144	            case ENET_EVENT_TYPE_CONNECT:
+   145	                OnConnect(ev.peer);
+   146	                break;
+   147	            case ENET_EVENT_TYPE_DISCONNECT:
+   148	                // clients send data=1 on a graceful quit; anything else is a lost connection
+   149	                OnDisconnect(ev.peer, ev.data != proto::kByeLeaving);
+   150	                break;
+   151	            case ENET_EVENT_TYPE_RECEIVE:
+   152	                OnPacket(ev.peer, ev.channelID, ev.packet->data, ev.packet->dataLength, ev.packet->flags);
+   153	                enet_packet_destroy(ev.packet);
+   154	                break;
+   155	            default:
+   156	                break;
+   157	        }
+   158	        rc = enet_host_check_events(m_host, &ev);
+   159	    }
+   160	}
+   161	
+   162	void Server::OnConnect(ENetPeer* peer) {
+   163	    char ipText[64];
+   164	    enet_address_get_host_ip(&peer->address, ipText, sizeof(ipText));
+   165	    std::string ip = nat::IpForLog(ipText);  // the log is what players post: a public address without its last numbers
+   166	    if (nat::Endpoint from; m_internet.TcpFriend(peer->address.host, peer->address.port, from)) ip = nat::IpForLog(from.ip) + " по TCP";
+   167	    else if (uint64_t node; m_internet.ZtFriend(peer->address.host, peer->address.port, node)) ip = "ZeroTier " + nat::ZtForLog(node);
+   168	    // three wrong passwords from this address a moment ago (HandleHello): it waits, and takes no slot meanwhile
+   169	    if (auto it = m_guesses.find(peer->address.host); it != m_guesses.end() && NowMs() < it->second.untilMs) {
+   170	        Writer w(S_REJECT);
+   171	        w.Str("слишком много неверных паролей. Подождите минуту");
+   172	        w.Str("too many wrong passwords. Wait a minute");
+   173	        net::Send(peer, CH_RELIABLE, w);
+   174	        enet_peer_disconnect_later(peer, 0);
+   175	        return;
+   176	    }
+   177	    Player* slot = nullptr;
+   178	    // every slot and the spare one: a player coming back after a crash finds its old connection still holding one (it
+   179	    // times out in 10 to 20 s); the number of players is checked at the hello, where that old one is let go
+   180	    for (Player& s : m_players)
+   181	        if (!s.used) {
+   182	            slot = &s;
+   183	            break;
+   184	        }
+   185	    if (!slot) {
+   186	        LOGW("Отказ %s: сервер заполнен", ip.c_str());
+   187	        Writer w(S_REJECT);
+   188	        w.Str("на сервере нет свободных мест");
+   189	        w.Str("the server is full");
+   190	        net::Send(peer, CH_RELIABLE, w);
+   191	        enet_peer_disconnect_later(peer, 0);
+   192	        return;
+   193	    }
+   194	    uint8_t id = slot->id;
+   195	    *slot = Player{};
+   196	    slot->id = id;
+   197	    slot->used = true;
+   198	    slot->peer = peer;
+   199	    slot->connectTime = NowMs();
+   200	    peer->data = slot;
+   201	    enet_peer_timeout(peer, 0, 15000, 20000);  // as the client's: a lossy line dropped players now and then
+   202	    LOGI("Подключение от %s (слот %d)", ip.c_str(), id);
+   203	}
+   204	
+   205	void Server::OnDisconnect(ENetPeer* peer, bool timeout) {
+   206	    // a kicked player has left already: no slot holds its peer
+   207	    if (Player* p = FindByPeer(peer)) Leave(*p, timeout ? LEAVE_TIMEOUT : LEAVE_QUIT);
+   208	}
+   209	
+   210	void Server::Leave(Player& p, LeaveReason why, const std::string& reason) {
+   211	    if (p.peer) p.peer->data = nullptr;
+   212	    bool wasJoined = p.joined, wasHost = p.isHost;
+   213	    std::string name = p.name;
+   214	    uint8_t id = p.id;
+   215	    // A timeout is 15 to 20 s with no acknowledgement of anything: said with what else came meanwhile (30.11.2026: a
+   216	    // phone's states went on coming while the server dropped it, and nothing told which way the line had failed)
+   217	    if (why == LEAVE_TIMEOUT && wasJoined)
+   218	        LOGI("%s (%d): таймаут. Последний пакет от него %llu мс назад, последнее подтверждение %u мс назад, пинг %u мс, "
+   219	             "дроссель %u из 32, потери %.1f%%, без подтверждения %u байт",
+   220	             name.c_str(), id, (unsigned long long)(p.lastPacketMs ? NowMs() - p.lastPacketMs : 0),
+   221	             p.ackTime ? m_host->serviceTime - p.ackTime : 0, p.rtt, p.throttle, p.loss * 100.0 / (double)ENET_PEER_PACKET_LOSS_SCALE,
+   222	             p.inTransit);
+   223	    p = Player{};
+   224	    p.id = id;
+   225	    m_worldWaiters.erase(std::remove(m_worldWaiters.begin(), m_worldWaiters.end(), id), m_worldWaiters.end());
+   226	    if (!wasJoined) return;
+   227	    Writer w(S_PLAYER_LEAVE);
+   228	    w.U8(id);
+   229	    w.U8(why);
+   230	    Broadcast(CH_RELIABLE, w);
+   231	    std::string msg, en;
+   232	    if (why == LEAVE_KICKED) {
+   233	        LOGI("%s (%d) выгнан%s%s", name.c_str(), id, reason.empty() ? "" : ": ", reason.c_str());
+   234	        msg = reason.empty() ? Format("%s выгнан с сервера.", name.c_str())
+   235	                             : Format("%s выгнан с сервера: %s.", name.c_str(), reason.c_str());
+   236	        en = reason.empty() ? Format("%s was kicked from the server.", name.c_str())
+   237	                            : Format("%s was kicked from the server: %s.", name.c_str(), reason.c_str());
+   238	    } else {
+   239	        LOGI("%s (%d) отключился%s", name.c_str(), id, why == LEAVE_TIMEOUT ? " (таймаут)" : "");
+   240	        msg = Format(why == LEAVE_TIMEOUT ? "%s потерял связь с сервером." : "%s вышел из игры.", name.c_str());
+   241	        en = Format(why == LEAVE_TIMEOUT ? "%s lost connection to the server." : "%s left the game.", name.c_str());
+   242	    }
+   243	    SendChat(nullptr, kServerId, why == LEAVE_KICKED ? kColorServer : kColorInfo, msg, en);
+   244	    if (wasHost) EnsureHost();
+   245	}
+   246	
+   247	void Server::OnPacket(ENetPeer* peer, uint8_t channel, const uint8_t* raw, size_t rawSize, uint32_t flags) {
+   248	    Player* p = FindByPeer(peer);
+   249	    if (!p || rawSize == 0) return;
+   250	    p->lastPacketMs = NowMs();
+   251	    if (!p->secure) {  // the connection's key exchange first: its hello, or an older version's Hello to refuse
+   252	        Reader kr(raw + 1, rawSize - 1);
+   253	        if (raw[0] == C_HELLO) HandleKex(*p, kr);
+   254	        return;
+   255	    }
+   256	    static std::vector<uint8_t> opened;  // the network thread's alone
+   257	    if (!p->channel.Open(raw, rawSize, opened)) {
+   258	        if (++p->unopened <= 3 || p->unopened % 100 == 0)
+   259	            LOGW("Пакет от %s не открылся (%u): изменён в пути или чужой", p->name.empty() ? "нового игрока" : p->name.c_str(),
+   260	                 p->unopened);
+   261	        return;
+   262	    }
+   263	    if (opened.empty()) return;
+   264	    const uint8_t* data = opened.data();
+   265	    size_t size = opened.size();
+   266	    uint8_t id = data[0];
+   267	    Reader r(data + 1, size - 1);
+   268	    if (!p->joined) {
+   269	        if (id == C_HELLO) HandleHello(*p, r);
+   270	        return;
+   271	    }
+   272	    if (IsRelayed(id)) {
+   273	        Relay(*p, channel, data, size, flags);
+   274	        return;
+   275	    }
+   276	    switch (id) {
+   277	        case C_CHAT: {
+   278	            std::string text = r.Str(kMaxChatLen * 4);
+   279	            if (r.Ok()) HandleChat(*p, text);
+   280	            break;
+   281	        }
+   282	        case C_PROFILE_SAVE: {
+   283	            auto blob = r.Bytes(64 * 1024);
+   284	            uint32_t game = r.U32();
+   285	            // sent before the host's switch reached that partner: it belongs to the other game
+   286	            if (r.Ok() && game == m_gameId) SaveProfile(*p, blob);
+   287	            else if (r.Ok()) LOGI("Профиль %s от другой игры хоста не записан", p->name.c_str());
+   288	            break;
+   289	        }
+   290	        case C_WORLD_BEGIN:
+   291	            HandleWorldBegin(*p, r);
+   292	            break;
+   293	        case C_WORLD_CHUNK:
+   294	            HandleWorldChunk(*p, r);
+   295	            break;
+   296	        case C_WORLD_END:
+   297	            HandleWorldEnd(*p);
+   298	            break;
+   299	        case C_WORLD_REQUEST:
+   300	            RequestWorld(*p);
+   301	            break;
+   302	        case C_WORLD_KEEP:
+   303	            if (p->isHost) FlushWorldRequests(false);
+   304	            break;
+   305	        case C_WORLD_NEWGAME:
+   306	            if (p->isHost) HostStartedNewGame();
+   307	            break;
+   308	        case C_GAME_ID: {
+   309	            uint32_t game = r.U32();
+   310	            if (r.Ok() && p->isHost) SwitchGame(game);
+   311	            break;
+   312	        }
+   313	        case C_WORLD_FOLLOW:
+   314	            if (p->isHost) FollowersJoin();
+   315	            break;
+   316	        case C_STATUS: {
+   317	            uint8_t st = r.U8();
+   318	            bool becameInGame = st == STATUS_INGAME && p->status != STATUS_INGAME;
+   319	            p->status = st;
+   320	            // the host is in a game again (it loaded a save): the partners play the world it left
+   321	            if (becameInGame && p->isHost)
+   322	                for (auto& o : m_players)
+   323	                    // one still loading that world, or in its pause menu, plays it as well (it stayed in the old world)
+   324	                    if (o.used && o.joined && !o.isHost && o.status != STATUS_MENU) o.staleWorld = true;
+   325	            // the host just entered the game: partners waiting for a world can get a fresh one
+   326	            if (becameInGame && p->isHost && !m_worldWaiters.empty() && !m_worldWantedTime) {
+   327	                Writer w(S_WORLD_WANTED);
+   328	                Send(*p, CH_RELIABLE, w);
+   329	                m_worldWantedTime = NowMs();
+   330	            }
+   331	            break;
+   332	        }
+   333	        default:
+   334	            LOGW("Неизвестное сообщение %u от %s", id, p->name.c_str());
+   335	            break;
+   336	    }
+   337	}
+   338	
+   339	void Server::Refuse(Player& p, const std::string& name, const std::string& why, const std::string& en) {
+   340	    LOGW("Отказ \"%s\": %s", name.c_str(), why.c_str());
+   341	    Writer w(S_REJECT);
+   342	    w.Str(why);
+   343	    w.Str(en);
+   344	    Send(p, CH_RELIABLE, w);
+   345	    enet_peer_disconnect_later(p.peer, 0);
+   346	    // its slot is free at once (as a kicked player's): the peer says goodbye in ENet's own time, a refused one held
+   347	    // the slot until then, and what it sent meanwhile was read as another hello
+   348	    p.peer->data = nullptr;
+   349	    uint8_t id = p.id;
+   350	    p = Player{};
+   351	    p.id = id;
+   352	}
+   353	
+   354	// The connection's key exchange (api/net/Kex.h): an older client's Hello is refused here, plain, by its version (it comes
+   355	// first in every hello), and so is anything else that is not the exchange. The answer carries the code's proof when
+   356	// the client came with the code; from then on the player's packets are sealed both ways.
+   357	void Server::HandleKex(Player& p, Reader& r) {
+   358	    net::KexHello h;
+   359	    bool read = h.Read(r);
+   360	    if (h.protocol != 0 && h.protocol != kProtocolVersion)
+   361	        return Refuse(p, "", Format("у вас другая версия мода (у сервера %u, у вас %u). Версия должна быть одинаковой у обоих",
+   362	                                    kProtocolVersion, h.protocol),
+   363	                      Format("your version of the mod differs (the server has %u, you have %u). Both players need the "
+   364	                             "same version", kProtocolVersion, h.protocol));
+   365	    if (!read || h.version != net::kKexVersion) return Refuse(p, "", "клиент прислал повреждённые данные", "the client sent damaged data");
+   366	    uint8_t auth[crypto::kKeyLen];
+   367	    bool hasCode = m_internet.AuthKey(auth);
+   368	    net::KexReply reply;
+   369	    net::ServerAnswer(h, hasCode ? auth : nullptr, reply, p.channel);
+   370	    memset(auth, 0, sizeof(auth));
+   371	    Writer w(S_KEX);
+   372	    reply.Write(w);
+   373	    Send(p, CH_RELIABLE, w);  // plain: the channel counts from the next packet
+   374	    p.secure = true;
+   375	    if ((h.flags & net::kKexByCode) && !hasCode) LOGW("Игрок пришёл с кодом приглашения, а у сервера кода нет: он получит отказ");
+   376	}
+   377	
+   378	void Server::Send(Player& p, uint8_t channel, const Writer& w) {
+   379	    if (!p.peer) return;
+   380	    if (!p.secure) return net::Send(p.peer, channel, w);
+   381	    static std::vector<uint8_t> sealed;  // the network thread's alone
+   382	    p.channel.Seal(w.Data(), w.Size(), sealed);
+   383	    ENetPacket* pkt = net::MakePacket(sealed.data(), sealed.size(), channel);
+   384	    if (pkt && enet_peer_send(p.peer, channel, pkt) != 0) enet_packet_destroy(pkt);  // a peer going away takes nothing
+   385	}
+   386	
+   387	void Server::HandleHello(Player& p, Reader& r) {
+   388	    Hello h;
+   389	    auto reject = [&](const std::string& why, const std::string& en) { Refuse(p, h.name, why, en); };
+   390	    // the version comes first in every hello: an older client's shorter one was told "damaged data" instead
+   391	    bool read = h.Read(r);
+   392	    if (h.protocol != 0 && h.protocol != kProtocolVersion)
+   393	        return reject(Format("у вас другая версия мода (у сервера %u, у вас %u). Версия должна быть одинаковой у обоих",
+   394	                             kProtocolVersion, h.protocol),
+   395	                      Format("your version of the mod differs (the server has %u, you have %u). Both players need the "
+   396	                             "same version", kProtocolVersion, h.protocol));
+   397	    if (!read) return reject("клиент прислал повреждённые данные", "the client sent damaged data");
+   398	    std::string name = SanitizeNickname(h.name);
+   399	    if (name.size() < 2)
+   400	        return reject("в нике должно быть от 2 до 20 символов (буквы, цифры, знаки _-.[])",
+   401	                      "a nickname needs 2 to 20 characters (letters, digits, _-.[])");
+   402	    if (ReservedFileName(name))  // the profile is a file named after it: profiles\con.bin is a device on Windows 10
+   403	        return reject("такой ник занят системой Windows, выберите другой", "this nickname is reserved by Windows, pick another one");
+   404	    if (Player* old = FindByName(name)) {
+   405	        // the same player again while its old connection has not timed out (its game crashed, the line dropped): the
+   406	        // old one goes when it has been silent for 3 s (ENet pings a live game twice a second)
+   407	        enet_uint32 silent = old->peer ? m_host->serviceTime - old->peer->lastReceiveTime : 0;  // ENet's clock, wraps
+   408	        if (silent < 3000 || silent >= 0x80000000u)
+   409	            return reject("игрок с таким ником уже на сервере", "a player with this nickname is already here");
+   410	        ENetPeer* ghost = old->peer;
+   411	        LOGI("%s подключается снова: старое соединение закрыто", name.c_str());
+   412	        Leave(*old, LEAVE_TIMEOUT);
+   413	        enet_peer_reset(ghost);
+   414	    }
+   415	    if (JoinedCount() >= m_cfg.maxPlayers) return reject("на сервере нет свободных мест", "the server is full");
+   416	    if (!m_cfg.password.empty()) {
+   417	        // Three wrong ones in a row keep the address out for a minute: a password could be tried as fast as the line
+   418	        // took it. Not our own machine's address: the windows of one PC and the friends behind the relay all come from it.
+   419	        // A friend over TCP comes from a loopback address of its own (TcpGate): counted.
+   420	        uint32_t ip = p.peer->address.host;
+   830	}
+   831	
+   832	void Server::WriteProfiles() {
+   833	    for (;;) {
+   834	        std::wstring path;
+   835	        std::vector<uint8_t> data;
+   836	        {
+   837	            std::lock_guard<std::mutex> lock(m_writeMutex);
+   838	            if (m_profileWrites.empty()) {
+   839	                m_writing = false;
+   840	                return;
+   841	            }
+   842	            auto it = m_profileWrites.begin();
+   843	            path = it->first;
+   844	            data = std::move(it->second);
+   845	            m_profileWrites.erase(it);
+   846	        }
+   847	        EnsureDirectory(path.substr(0, path.rfind(L'\\')));
+   848	        if (!WriteFileBytes(path, data.data(), data.size())) LOGW("Не удалось записать профиль %s", WideToUtf8(path).c_str());
+   849	    }
+   850	}
+   851	
+   852	void Server::WaitProfileWrites() {
+   853	    for (int i = 0; i < 500; ++i) {
+   854	        {
+   855	            std::lock_guard<std::mutex> lock(m_writeMutex);
+   856	            if (!m_writing) return;
+   857	        }
+   858	        Sleep(10);
+   859	    }
+   860	}
+   861	
+   862	void Server::Relay(Player& from, uint8_t channel, const uint8_t* data, size_t size, uint32_t flags) {
+   863	    if (channel >= CH_COUNT) return;
+   864	    // A peer that floods: what it sends waits here for each of the others to take it, and a 32-bit server's memory ends
+   865	    // in minutes (ENet aborts with none left). 8 MB in 10 s is many times what a game in the thick of traffic sends.
+   866	    uint64_t now = NowMs();
+   867	    if (now - from.relayWindowMs > 10000) from.relayWindowMs = now, from.relayBytes = 0;
+   868	    if ((from.relayBytes += size) > 8 * 1024 * 1024) return Kick(from, "слишком много данных", "too much data");
+   869	    // [id][sender][payload], sealed for each of the others with its own connection's key
+   870	    static std::vector<uint8_t> plain, sealed;  // the network thread's alone
+   871	    plain.resize(size + 1);
+   872	    plain[0] = data[0];
+   873	    plain[1] = from.id;
+   874	    memcpy(plain.data() + 2, data + 1, size - 1);
+   875	    for (auto& o : m_players) {
+   876	        if (!o.joined || &o == &from || !o.secure) continue;
+   877	        // states for a player still loading or in the menu piled up there and came stale all at once (voice goes on:
+   878	        // players talk while one of them loads)
+   879	        if (channel == CH_STATE && o.status != STATUS_INGAME) continue;
+   880	        o.channel.Seal(plain.data(), plain.size(), sealed);
+   881	        ENetPacket* pkt = enet_packet_create(sealed.data(), sealed.size(), flags & (ENET_PACKET_FLAG_RELIABLE | ENET_PACKET_FLAG_UNSEQUENCED));
+   882	        if (!pkt) continue;
+   883	        if (enet_peer_send(o.peer, channel, pkt) != 0) {  // a peer going away takes nothing
+   884	            enet_packet_destroy(pkt);
+   885	            continue;
+   886	        }
+   887	        o.sentBytes += size + 1;
+   888	    }
+   889	}
+   890	
+   891	void Server::SendChat(Player* to, uint8_t fromId, uint32_t rgba, const std::string& text, const std::string& en) {
+   892	    Writer w(S_CHAT);
+   893	    w.U8(fromId);
+   894	    w.U32(rgba);
+   895	    w.Str(text, kMaxChatLen * 4 + 64);
+   896	    w.Str(en, kMaxChatLen * 4 + 64);
+   897	    if (to)
+   898	        Send(*to, CH_RELIABLE, w);
+   899	    else
+   900	        Broadcast(CH_RELIABLE, w);
+   901	}
+   902	
+   903	void Server::Broadcast(uint8_t channel, const Writer& w, int exceptId) {
+   904	    for (auto& o : m_players)
+   905	        if (o.joined && o.id != exceptId) Send(o, channel, w);
+   906	}
+   907	
+   908	// The player leaves the game at once: its game confirms the disconnect only later, a hung one never (ENet drops it after
+   909	// the 20 s timeout), and the others would see the player in the list until then.
+   910	void Server::Kick(Player& p, const std::string& reason, const std::string& reasonEn) {
+   911	    if (!p.peer) return;
+   912	    Writer w(S_KICKED);
+   913	    w.Str(reason);
+   914	    w.Str(reasonEn);
+   915	    Send(p, CH_RELIABLE, w);
+   916	    enet_peer_disconnect_later(p.peer, 0);
+   917	    Leave(p, LEAVE_KICKED, reason);
+   918	}
+   919	
+   920	void Server::EnsureHost() {
+   921	    for (auto& o : m_players)
+   922	        if (o.joined && o.isHost) return;
+   923	    if (!m_cfg.hostName.empty()) return;  // the reserved host will take the role when (re)joining
+   924	    for (auto& o : m_players) {
+   925	        if (!o.joined) continue;
+   926	        o.isHost = true;
+   927	        Writer w(S_HOST_CHANGED);
+   928	        w.U8(o.id);
+   929	        Broadcast(CH_RELIABLE, w);
+   930	        SendChat(nullptr, kServerId, kColorServer, Format("%s теперь хост.", o.name.c_str()),
+   931	                 Format("%s is the host now.", o.name.c_str()));
+   932	        LOGI("Новый хост: %s", o.name.c_str());
+   933	        return;
+   934	    }
+   935	}
+   936	
+   937	void Server::SendPings() {
+   938	    Writer w(S_PINGS);
+   939	    uint8_t n = 0;
+   940	    for (auto& o : m_players)
+   941	        if (o.joined) ++n;
+   942	    if (!n) return;
+   943	    w.U8(n);
+   944	    for (auto& o : m_players) {
+   945	        if (!o.joined) continue;
+   946	        w.U8(o.id);
+   947	        w.U16((uint16_t)std::min<uint32_t>(o.peer->roundTripTime, 65535));
+   948	    }
+   949	    Broadcast(CH_RELIABLE, w);
+   950	}
+   951	
+   952	// With three or four players the server sends each player's states to every other one: the host's upload grows several
+   953	// times over two players' (10.11 audit). What went to each player in 30 s, to see it in a real game. A game on this
+   954	// computer (the host's own, connected over 127.0.0.1) takes none of the upload: listed, not in the sum (in it, it was a
+   955	// quarter of the sum with four players). The numbers are the messages' own bytes, before the compression and without the
+   956	// network's headers: good to compare two, three and four players, not the line's exact speed.
+   957	void Server::ReportTraffic() {
+   958	    uint64_t seconds = m_trafficMs ? (NowMs() - m_trafficMs) / 1000 : 0;
+   959	    m_trafficMs = NowMs();
+   960	    std::string list;
+   961	    uint64_t total = 0;
+   962	    for (Player& o : m_players) {
+   963	        if (!o.joined) continue;
+   964	        char ip[64] = "";
+   965	        if (o.peer) enet_address_get_host_ip(&o.peer->address, ip, sizeof(ip));
+
+=== tools/fsd_check.py e i18n_check.py ===
+#!/usr/bin/env python3
+"""
+Checks the Feature-Sliced Design rules of src/ (python tools/fsd_check.py, exit code 1 on a violation).
+
+Each binary (src/client, src/server, src/loader, src/launcher) is an FSD application with the layers
+app > pages > widgets > features > entities > shared. A file may include:
+  * a lower layer;
+  * its own slice (pages, widgets, features, entities are divided into slices: the first folder under the layer);
+  * any segment of its own layer when the layer has no slices (app, shared);
+  * another entity: the C++ counterpart of FSD's @x cross-imports between entities;
+  * src/common, the code of all four binaries. src/common includes only itself.
+"""
+import re
+import sys
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parent.parent / "src"
+LAYERS = ["shared", "entities", "features", "widgets", "pages", "app"]  # bottom to top
+SLICED = {"entities", "features", "widgets", "pages"}
+INCLUDE = re.compile(r'^\s*#include\s+"([^"]+)"', re.M)
+
+
+def where(rel):
+    """(layer, slice) of a path inside an application, e.g. features/story/missions/Missions.h."""
+    parts = rel.split("/")
+    layer = parts[0]
+    return layer, parts[1] if layer in SLICED and len(parts) > 2 else None
+
+
+def check():
+    errors = []
+    for f in sorted(SRC.rglob("*")):
+        if f.suffix not in (".cpp", ".h"):
+            continue
+        rel = f.relative_to(SRC).as_posix()
+        app, inner = rel.split("/", 1)
+        for inc in INCLUDE.findall(f.read_text(encoding="utf-8")):
+            if inc.startswith("common/"):
+                continue
+            if app == "common":
+                errors.append(f"{rel}: src/common includes {inc} (only common/ is allowed)")
+                continue
+            if not (SRC / app / inc).exists():
+                errors.append(f"{rel}: {inc} is not a file of src/{app}")
+                continue
+            (layer, slice_), (to_layer, to_slice) = where(inner), where(inc)
+            if layer not in LAYERS or to_layer not in LAYERS:
+                errors.append(f"{rel}: {inc} is outside the layers {LAYERS}")
+                continue
+            low, high = LAYERS.index(to_layer), LAYERS.index(layer)
+            if low < high:
+                continue
+            if low > high:
+                errors.append(f"{rel}: {layer} includes the upper layer {to_layer} ({inc})")
+            elif layer in SLICED and slice_ != to_slice and layer != "entities":
+                errors.append(f"{rel}: slice {layer}/{slice_} includes slice {to_layer}/{to_slice} ({inc})")
+    return errors
+
+
+if __name__ == "__main__":
+    problems = check()
+    for p in problems:
+        print(p)
+    print(f"FSD check: {len(problems)} violation(s)" if problems else "FSD check: ok")
+    sys.exit(1 if problems else 0)
+---
+#!/usr/bin/env python3
+"""
+Checks that the game client and the launcher show no Russian text without its English one, and that every other language
+has each text (python tools/i18n_check.py, exit code 1 when something is found).
+
+A Russian string literal in src/client and src/launcher must stand inside TR("...", "...") (the client's
+shared/config/Config.h, the launcher's shared/lib/i18n/Lang.h) or inside a log call (LOGI, LOGW, LOGE, LOGD: the log is
+for us). The comments of the default coop.ini are in src/common (common/config/coop-ini), which no player reads in
+English. The server needs no check of this kind: it sends its texts in both languages and the compiler sees each pair
+together.
+
+The other languages are the tables src/common/config/texts/*.inc, rows of {"English", "translation"}: a text of TR(...)
+with no row is shown in English, a row whose English text is gone from the code is never found, and a translation whose
+%s and %d are not those of the English one in the same order reads the wrong argument.
+"""
+import re
+import sys
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parent.parent / "src"
+CHECKED = [SRC / "client", SRC / "launcher"]
+ALLOWED = {"TR", "LOGI", "LOGW", "LOGE", "LOGD"}
+RUSSIAN = re.compile("[А-Яа-яЁё]")
+TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|L?"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[(){}]|[A-Za-z_]\w*', re.S)
+
+
+def check(text):
+    """(line, literal) of every Russian literal of text outside the allowed calls."""
+    errors, stack, last_word = [], [], None
+    for m in TOKEN.finditer(text):
+        tok = m.group()
+        if tok.startswith("//") or tok.startswith("/*"):
+            continue
+        if tok == "(":
+            stack.append(last_word)
+        elif tok == ")":
+            if stack:
+                stack.pop()
+        elif tok.startswith('"') or tok.startswith('L"'):
+            if RUSSIAN.search(tok) and not ALLOWED & set(stack):
+                errors.append((text.count("\n", 0, m.start()) + 1, tok))
+        last_word = tok if (tok[0].isalpha() or tok[0] == "_") else None
+    return errors
+
+
+LITERAL = r'L?"((?:[^"\\\n]|\\.)*)"'
+LITERALS = r'((?:\s*L?"(?:[^"\\\n]|\\.)*")+)'
+PAIR = re.compile(r"\bTR\(" + LITERALS + r"\s*," + LITERALS + r"\s*\)")
+ROW = re.compile(r'^\{"((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)"\},$')
+ARGUMENT = re.compile(r"%(?:%|[0-9.]*l*[a-z])")
+
+
+def join(literals):
+    return "".join(re.findall(LITERAL, literals))
+
+
+def arguments(text):
+    """The printf arguments a text takes, "%%" aside; the path %LOCALAPPDATA% is none."""
+    return [a for a in ARGUMENT.findall(text) if a != "%%"]
+
+
+def server_lines():
+    """The server's own English lines the client translates: kServerForms of I18n.cpp and the plain ones of Server.cpp."""
+    code = (SRC / "common/lib/i18n/I18n.cpp").read_text(encoding="utf-8")
+    forms = re.findall(LITERAL, code[code.index("kServerForms[]"):code.index("};", code.index("kServerForms[]"))])
+    server = "".join((SRC / "server/app/server" / f).read_text(encoding="utf-8") for f in ("Server.cpp", "Server.h"))
+    return set(forms) | {join(m) for m in re.findall(LITERALS, server)}
+
+
+def tables(texts, lines):
+    """What is wrong with the languages' tables, by the English texts of the code and the server's lines."""
+    problems = []
+    for f in sorted((SRC / "common/config/texts").glob("*.inc")):
+        rows = {}
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if line.startswith("//"):
+                continue
+            m = ROW.match(line)
+            if not m:
+                problems.append(f"{f.name}:{n}: not a row of a table")
+                continue
+            if m[1] in rows:
+                problems.append(f"{f.name}:{n}: a second row of \"{m[1]}\"")
+            rows[m[1]] = m[2]
+            if arguments(m[1]) != arguments(m[2]):
+                problems.append(f"{f.name}:{n}: takes other arguments than \"{m[1]}\"")
+            if m[1] not in texts and m[1] not in lines:
+                problems.append(f"{f.name}:{n}: no text \"{m[1]}\" in the code")
+        problems += [f"{f.name}: no \"{t}\"" for t in sorted(texts - rows.keys())]
+    return problems
+
+
+def self_test():
+    ok = 'a(TR("Да",\n "Yes")); LOGI("Готово %d", 1); Format(TR("%s ушёл", "%s left"), n); b(TR(L"Нет", L"No"));'
+    assert check(ok) == [], check(ok)
+    bad = 'chat.Add("Привет"); x = TR("a", "b") + "Ещё"; const wchar_t* t[] = {L"Да", L"Yes"};'
+    assert [line for line, _ in check(bad)] == [1, 1, 1], check(bad)
+    m = PAIR.search('TR("Да, " "нет", "a \\"b\\" "\n  "c")')
+    assert join(m[2]) == 'a \\"b\\" c', m
+    assert arguments("%d%% of %s, %02d:%lu, %LOCALAPPDATA%") == ["%d", "%s", "%02d", "%lu"]
+
+
+if __name__ == "__main__":
+    self_test()
+    found = 0
+    for root in CHECKED:
+        for f in sorted(root.rglob("*.cpp")):
+            for line, lit in check(f.read_text(encoding="utf-8")):
+                print(f"{f.relative_to(SRC).as_posix()}:{line}: {lit} has no English text (TR)")
+                found += 1
+    texts = set()
+    for root in CHECKED:
+        for f in root.rglob("*.cpp"):
+            texts |= {join(m[2]) for m in PAIR.finditer(f.read_text(encoding="utf-8"))}
+    for problem in tables(texts - {""}, server_lines()):
+        print(problem)
+        found += 1
+    sys.exit(1 if found else 0)

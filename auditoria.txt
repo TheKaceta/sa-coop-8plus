@@ -1,0 +1,1144 @@
+=== HEAD ===
+bd54338 Saves load next to the old Open Limit Adjuster
+
+=== tools/build.py ===
+#!/usr/bin/env python3
+"""
+SA:COOP build script (llvm-mingw, i686).
+
+    python tools/build.py              build everything (release)
+    python tools/build.py client       build only coop.dll
+    python tools/build.py --debug      build with -O0
+    python tools/build.py --clean      remove the build output (build/release, build/debug)
+    python tools/build.py dist         build everything and assemble dist/ (ready-to-play package)
+    python tools/build.py --with DIR   also compile the .cpp files of DIR into coop.dll (the test bot)
+
+The toolchain is expected in toolchain/llvm-mingw (see tools/get-toolchain.ps1).
+"""
+import argparse
+import concurrent.futures as futures
+import json
+import os
+import re
+from array import array
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TC = ROOT / "toolchain" / "llvm-mingw" / "bin"
+BUILD = ROOT / "build"
+
+CC = TC / "i686-w64-mingw32-clang.exe"
+CXX = TC / "i686-w64-mingw32-clang++.exe"
+# The exes' imports come from System32 alone (DependentLoadFlags = LOAD_LIBRARY_SEARCH_SYSTEM32, Windows 10 1607 and newer):
+# a version.dll put beside SA-COOP.exe in Downloads loaded into it (the security check of 09.12.2026). Not for coop.asi:
+# mods put their own DLLs in the game's folder on purpose.
+DLLS_FROM_SYSTEM32 = "-Wl,--dependent-load-flag=0x800"
+# coop/steam_api.dll of the package (the Steam way, src/client/shared/lib/steam): Valve's file as Valve signed it
+STEAMWORKS_NOTE = ("coop\\steam_api.dll is the Steam Client API of Valve Corporation (Steamworks SDK), as Valve ships and\n"
+                   "signs it. It is not part of SA:COOP and not under its license. SA:COOP loads it to invite and join\n"
+                   "friends through Steam (as Valve's test application Spacewar, AppID 480).\n")
+WINDRES = TC / "i686-w64-mingw32-windres.exe"
+
+COMMON_DEFS = ["-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-D_WIN32_WINNT=0x0601", "-D_CRT_SECURE_NO_WARNINGS"]
+WARN = ["-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-missing-field-initializers",
+        "-Wno-invalid-offsetof", "-Wno-unused-function"]
+
+
+def lib(name, sources, includes=(), defines=(), cflags=()):
+    return {"name": name, "kind": "objs", "sources": sources, "includes": list(includes),
+            "defines": list(defines), "cflags": list(cflags)}
+
+
+def glob(base, *patterns):
+    out = []
+    for p in patterns:
+        out += sorted(str(x.relative_to(ROOT)).replace("\\", "/") for x in (ROOT / base).glob(p))
+    return out
+
+
+ENET = lib("enet", [f"third_party/enet/{f}.c" for f in
+                    ("callbacks", "compress", "host", "list", "packet", "peer", "protocol", "win32")],
+           includes=["third_party/enet/include"], cflags=["-w"])
+MINHOOK = lib("minhook", ["third_party/minhook/src/buffer.c", "third_party/minhook/src/hook.c",
+                          "third_party/minhook/src/trampoline.c", "third_party/minhook/src/hde/hde32.c"],
+              includes=["third_party/minhook/include"], cflags=["-w"])
+# The core of ZeroTier One 1.16.2 (node/, MPL 2.0): the joiner's way to a host whose packets its network keeps out
+# (common/api/nat-traversal/ZtLink.h). Changed here: osdep/Phy.hpp includes Metrics.hpp on Windows too, and
+# prometheus' text_serializer.h includes <cmath>. No ZT_SDK (08.12): with it a peer counts as silent after 30 s
+# (ZT_PEER_ACTIVITY_TIMEOUT) while the roots are pinged once a minute, so the node took every root for lost half the time
+# ("lost the roots" in server.log) and picked its relay among them blind (Peer::relayQuality); without it 500 s, as the
+# ZeroTier One service has. It changes nothing else here (Binder.hpp's use is for other systems).
+ZT = "third_party/zerotier"
+ZEROTIER = lib("zerotier", glob(f"{ZT}/node", "*.cpp") + [f"{ZT}/osdep/OSUtils.cpp"],
+               includes=[f"{ZT}/ext/prometheus-cpp-lite-1.0/core/include", f"{ZT}/ext/prometheus-cpp-lite-1.0/simpleapi/include",
+                         f"{ZT}/ext"],
+               cflags=["-w"])
+
+# src/common: code of all four binaries; the core's own headers for the protection of the game (common/lib/crypto)
+COMMON_INC = ["src", "third_party/enet/include", f"{ZT}/include", ZT]
+
+
+def targets(extra=()):
+    common = lib("common", glob("src/common", "**/*.cpp"), includes=COMMON_INC)
+    client = {
+        "name": "client", "kind": "dll", "out": "coop.dll",
+        "sources": glob("src/client", "**/*.cpp") + list(extra),
+        "rc": glob("src/client", "*.rc"),
+        "includes": COMMON_INC + ["src/client", "third_party/minhook/include"],
+        "defines": ["-DCOOP_CLIENT"], "cflags": [],
+        "deps": [common, ENET, MINHOOK, ZEROTIER],
+        "libs": ["-lws2_32", "-lwinmm", "-lgdi32", "-luser32", "-lkernel32", "-lole32", "-loleaut32", "-lshell32", "-luuid",
+                 "-ldbghelp", "-lwinhttp", "-liphlpapi"],
+    }
+    server = {
+        "name": "server", "kind": "exe", "out": "coop-server.exe",
+        "sources": glob("src/server", "**/*.cpp"),
+        "rc": glob("src/server", "*.rc"),
+        "includes": COMMON_INC + ["src/server"],
+        "defines": ["-DCOOP_SERVER"], "cflags": [],
+        "deps": [common, ENET, ZEROTIER],
+        # oleaut32 and uuid: common/lib/firewall (every object of common is linked; the server never calls it)
+        "libs": ["-lws2_32", "-lwinmm", "-lwinhttp", "-lbcrypt", "-liphlpapi", "-lshell32", "-lole32", "-loleaut32", "-luuid"],
+        "ldflags": ["-municode", DLLS_FROM_SYSTEM32],
+    }
+    # vorbisFile.dll: ASI loader for a game that has none (installed by "install.bat" of the package)
+    loader = {
+        "name": "loader", "kind": "dll", "out": "vorbisFile.dll",
+        "sources": glob("src/loader", "**/*.cpp"),
+        "rc": glob("src/loader", "*.rc"),
+        "includes": ["src"], "defines": [], "cflags": [], "deps": [],
+        "libs": ["-lkernel32", "-luser32"],
+        "ldflags": [str(ROOT / "src" / "loader" / "app" / "entry" / "vorbisFile.def")],
+    }
+    # SA-COOP.exe: the launcher (installs and updates the mod, starts the game). The network core as the server has it:
+    # the connection check and the list of open games use common/api.
+    launcher = {
+        "name": "launcher", "kind": "exe", "out": "SA-COOP.exe", "gui": True,
+        "sources": glob("src/launcher", "**/*.cpp"),
+        "rc": glob("src/launcher", "*.rc"),
+        "includes": COMMON_INC + ["src/launcher", f"{ZT}/ext"],
+        "defines": ["-DCOOP_LAUNCHER"], "cflags": [],
+        "deps": [common, ENET, ZEROTIER],
+        "libs": ["-lgdiplus", "-lgdi32", "-luser32", "-lkernel32", "-lole32", "-loleaut32", "-lshell32", "-luuid",
+                 "-lshlwapi", "-ldwmapi", "-lwinmm", "-lwinhttp", "-lws2_32", "-lbcrypt", "-liphlpapi", "-lversion",
+                 "-lwevtapi"],
+        "ldflags": ["-municode", DLLS_FROM_SYSTEM32],
+    }
+    return {"client": client, "server": server, "loader": loader, "launcher": launcher}
+
+
+def parse_depfile(text: str):
+    """Parse a make-style dependency file. Handles 'E:/' drive colons and '\\ ' escaped spaces."""
+    text = text.replace("\\\r\n", " ").replace("\\\n", " ")
+    m = re.search(r":\s", text)  # the rule separator is a colon followed by whitespace
+    if not m:
+        return []
+    body = text[m.end():]
+    files, cur, i = [], "", 0
+    while i < len(body):
+        c = body[i]
+        if c == "\\" and i + 1 < len(body) and body[i + 1] == " ":
+            cur += " "
+            i += 2
+            continue
+        if c.isspace():
+            if cur:
+                files.append(cur)
+                cur = ""
+        else:
+            cur += c
+        i += 1
+    if cur:
+        files.append(cur)
+    return files
+
+
+def needs_rebuild(obj: Path, dep: Path, src: Path, flags: list) -> bool:
+    if not obj.exists() or not dep.exists():
+        return True
+    # the flags of its last compile: a changed define is a new object too (12.12: -DZT_SDK, dropped on 08.12, stayed in
+    # the zerotier objects for 17 test builds, since neither their sources nor their headers changed)
+    stamp = obj.with_suffix(".flags")
+    if not stamp.exists() or stamp.read_text(encoding="utf-8") != " ".join(flags):
+        return True
+    t = obj.stat().st_mtime
+    if src.stat().st_mtime > t:
+        return True
+    for f in parse_depfile(dep.read_text(errors="ignore")):
+        fp = Path(f)
+        if not fp.is_absolute():
+            fp = ROOT / fp
+        try:
+            if fp.stat().st_mtime > t:
+                return True
+        except OSError:
+            return True
+    return False
+
+
+def compile_one(src, obj, flags, is_c):
+    obj.parent.mkdir(parents=True, exist_ok=True)
+    dep = obj.with_suffix(".d")
+    cmd = [str(CC if is_c else CXX)] + flags + ["-MMD", "-MF", str(dep), "-c", str(ROOT / src), "-o", str(obj)]
+    stamp = obj.with_suffix(".flags")
+    stamp.unlink(missing_ok=True)
+    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    if r.returncode == 0:
+        stamp.write_text(" ".join(flags), encoding="utf-8")
+    return src, r.returncode, (r.stdout + r.stderr).strip(), cmd
+
+
+def build_flags(t, debug):
+    opt = ["-O0", "-g"] if debug else ["-O2", "-g"]
+    inc = [f"-I{ROOT / i}" for i in t["includes"]]
+    return opt + ["-gcodeview", "-m32", "-march=i686", "-mfpmath=sse", "-msse2", "-fno-strict-aliasing",
+                  "-ffunction-sections", "-fdata-sections"] + COMMON_DEFS + t.get("defines", []) + inc + t.get("cflags", [])
+
+
+def compile_target(t, debug, pool, compdb):
+    flags_c = build_flags(t, debug) + ["-std=c11"] + (["-w"] if "-w" in t.get("cflags", []) else WARN)
+    flags_cpp = build_flags(t, debug) + ["-std=c++20"] + ([] if "-w" in t.get("cflags", []) else WARN)
+    objdir = BUILD / ("debug" if debug else "release") / "obj" / t["name"]
+    jobs, objs = [], []
+    for src in t["sources"]:
+        is_c = src.endswith(".c")
+        obj = objdir / (re.sub(r"[\\/:\s]+", "_", src).rsplit(".", 1)[0] + ".o")
+        objs.append(obj)
+        flags = flags_c if is_c else flags_cpp
+        compdb.append({"directory": str(ROOT), "file": str(ROOT / src),
+                       "arguments": [str(CC if is_c else CXX)] + flags + ["-c", str(ROOT / src)]})
+        if needs_rebuild(obj, obj.with_suffix(".d"), ROOT / src, flags):
+            jobs.append(pool.submit(compile_one, src, obj, flags, is_c))
+    ok = True
+    for j in jobs:
+        src, rc, out, cmd = j.result()
+        status = "ok" if rc == 0 else "FAILED"
+        print(f"  [{t['name']}] {src} {status}")
+        if out:
+            print(out)
+        if rc != 0:
+            ok = False
+    return ok, objs
+
+
+def file_version():
+    """COOP_VERSION_STR of Version.h as the four numbers of a version resource: "0.2.7" -> "0,2,7,0"."""
+    text = (ROOT / "src" / "common" / "config" / "version" / "Version.h").read_text(encoding="utf-8")
+    nums = re.search(r'#define\s+COOP_VERSION_STR\s+"([\d.]+)"', text).group(1).split(".")
+    return ",".join((nums + ["0"] * 4)[:4])
+
+
+def set_pe_checksum(path: Path):
+    """The PE header's checksum, as MSVC's /RELEASE fills it in (lld leaves 0): antiviruses' learned models count an
+    empty one, like debug sections named /4, among a threat's marks."""
+    data = bytearray(path.read_bytes())
+    off = int.from_bytes(data[0x3C:0x40], "little") + 24 + 64  # IMAGE_OPTIONAL_HEADER32::CheckSum
+    data[off:off + 4] = bytes(4)
+    total = sum(array("H", bytes(data) + bytes(len(data) % 2)))
+    while total >> 16:
+        total = (total & 0xFFFF) + (total >> 16)
+    data[off:off + 4] = ((total + len(data)) & 0xFFFFFFFF).to_bytes(4, "little")
+    path.write_bytes(data)
+
+
+def link_target(t, debug, objs, dep_objs):
+    outdir = BUILD / ("debug" if debug else "release") / "bin"
+    outdir.mkdir(parents=True, exist_ok=True)
+    out = outdir / t["out"]
+    res_objs = []
+    for rc in t.get("rc", []):
+        res = BUILD / ("debug" if debug else "release") / "obj" / t["name"] / (Path(rc).stem + ".res.o")
+        res.parent.mkdir(parents=True, exist_ok=True)
+        r = subprocess.run([str(WINDRES), "-I", str(ROOT / "src"), "-D", f"COOP_FILEVERSION={file_version()}",
+                            str(ROOT / rc), "-O", "coff", "-o", str(res)], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode != 0:
+            print(r.stdout + r.stderr)
+            return False
+        res_objs.append(res)
+    all_objs = objs + dep_objs + res_objs
+    newest = max((o.stat().st_mtime for o in all_objs), default=0)
+    listing = out.with_name(out.name + ".objs")  # what it was linked from: a build --with and one without differ
+    linked = "\n".join(sorted(str(o) for o in all_objs))
+    if out.exists() and out.stat().st_mtime >= newest and listing.exists() and listing.read_text() == linked:
+        return True
+    pdb = out.with_suffix(".pdb")
+    cmd = [str(CXX), "-m32", "-static", "-g", "-gcodeview", f"-Wl,--pdb={pdb}", "-Wl,--gc-sections",
+           "-o", str(out)] + t.get("ldflags", []) + [str(o) for o in all_objs] + t["libs"]
+    if not debug:
+        cmd.insert(1, "-Wl,--strip-debug")  # the DWARF sections (/4, /67...): the PDB holds what crash reports need
+    if t["kind"] == "dll":
+        cmd.insert(1, "-shared")
+    if t.get("gui"):
+        cmd.insert(1, "-mwindows")
+    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    if r.returncode != 0:
+        print(r.stdout + r.stderr)
+        print(f"  [{t['name']}] link FAILED")
+        return False
+    if not debug:
+        set_pe_checksum(out)
+    listing.write_text(linked)
+    print(f"  [{t['name']}] -> {out.relative_to(ROOT)}")
+    return True
+
+
+def assemble_dist(debug):
+    """dist/SA-COOP mirrors the install layout (copied over the game folder) + a zip of it."""
+    src = BUILD / ("debug" if debug else "release") / "bin"
+    dist = ROOT / "dist" / "SA-COOP"
+    shutil.rmtree(dist, ignore_errors=True)
+    (dist / "coop").mkdir(parents=True)
+    shutil.copy2(src / "coop.dll", dist / "coop.asi")  # any ASI loader picks up *.asi
+    for name in ("coop.pdb", "coop-server.exe"):
+        if (src / name).exists():
+            shutil.copy2(src / name, dist / "coop" / name)
+    (dist / "coop" / "loader").mkdir()
+    shutil.copy2(src / "vorbisFile.dll", dist / "coop" / "loader" / "vorbisFile.dll")  # install.bat puts it in place
+    # the launcher: in the archive it updates itself with the mod, beside it it is the first install's download
+    shutil.copy2(src / "SA-COOP.exe", dist / "SA-COOP.exe")
+    shutil.copy2(src / "SA-COOP.exe", ROOT / "dist" / "SA-COOP.exe")
+    for f in (ROOT / "package").rglob("*"):
+        if f.is_file():
+            dst = dist / f.relative_to(ROOT / "package")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, dst)
+    licenses = dist / "coop" / "licenses"  # the binaries carry ENet and MinHook: their notices go along
+    licenses.mkdir()
+    shutil.copy2(ROOT / "LICENSE", licenses / "SA-COOP.txt")
+    shutil.copy2(ROOT / "third_party" / "enet" / "LICENSE", licenses / "ENet.txt")
+    shutil.copy2(ROOT / "third_party" / "minhook" / "LICENSE.txt", licenses / "MinHook.txt")
+    shutil.copy2(ROOT / "third_party" / "fontawesome" / "LICENSE.txt", licenses / "FontAwesome.txt")  # the microphone icon
+    (licenses / "Steamworks.txt").write_text(STEAMWORKS_NOTE, encoding="utf-8")
+    # MPL 2.0 asks to tell where the source of the binaries' ZeroTier is
+    zt = ROOT / "third_party" / "zerotier"
+    (licenses / "ZeroTier.txt").write_text(
+        "coop.asi, coop-server.exe and SA-COOP.exe carry the core of ZeroTier One 1.16.2 (c) ZeroTier, Inc., under the Mozilla Public "
+        "License 2.0. Its source: third_party/zerotier of https://github.com/Karimov-Akbar/sa-coop\n\n" +
+        (zt / "LICENSE-MPL.txt").read_text(encoding="utf-8"), encoding="utf-8")
+    shutil.copy2(zt / "ext" / "prometheus-cpp-lite-1.0" / "LICENSE", licenses / "prometheus-cpp-lite.txt")
+    shutil.copy2(zt / "ext" / "nlohmann" / "LICENSE.MIT", licenses / "nlohmann-json.txt")
+    archive = shutil.make_archive(str(ROOT / "dist" / "SA-COOP"), "zip", dist)
+    print(f"dist assembled in {dist.relative_to(ROOT)} and {Path(archive).relative_to(ROOT)}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("what", nargs="*", default=[])
+    ap.add_argument("--debug", action="store_true")
+    ap.add_argument("--clean", action="store_true")
+    ap.add_argument("--with", dest="extra", action="append", default=[], metavar="DIR")
+    args = ap.parse_args()
+    if args.clean:
+        for out in ("release", "debug"):  # only the output: build/ may hold other local folders
+            shutil.rmtree(BUILD / out, ignore_errors=True)
+        print("cleaned")
+        return 0
+    if not CXX.exists():
+        print(f"toolchain not found: {CXX}\nrun: powershell -ExecutionPolicy Bypass -File tools/get-toolchain.ps1")
+        return 1
+    extra = [str(p.resolve()) for d in args.extra for p in sorted(Path(d).glob("**/*.cpp"))]
+    all_t = targets(extra)
+    want = [w for w in args.what if w != "dist"] or list(all_t.keys())
+    compdb = []
+    ok = True
+    built_deps = {}
+    with futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+        for name in want:
+            t = all_t[name]
+            if not t["sources"]:
+                print(f"  [{name}] no sources yet, skipped")
+                continue
+            dep_objs = []
+            for d in t.get("deps", []):
+                if d["name"] not in built_deps:
+                    good, objs = compile_target(d, args.debug, pool, compdb)
+                    ok &= good
+                    built_deps[d["name"]] = objs
+                dep_objs += built_deps[d["name"]]
+            good, objs = compile_target(t, args.debug, pool, compdb)
+            ok &= good
+            if good and ok:
+                ok &= link_target(t, args.debug, objs, dep_objs)
+    (ROOT / "compile_commands.json").write_text(json.dumps(compdb, indent=1))
+    if ok and "dist" in args.what:
+        assemble_dist(args.debug)
+    print("BUILD OK" if ok else "BUILD FAILED")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+=== Protocol.h ===
+#pragma once
+// SA:COOP network protocol. See docs/PROTOCOL.md.
+//
+// Every ENet packet starts with a one-byte message id.
+//  * ids < 64  — service messages, handled by the server itself;
+//  * ids >= 64 — game messages: the client sends [id][payload], the server relays them to the other
+//    players as [id][u8 senderId][payload]. The server never parses game payloads.
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "common/lib/buffer/Buffer.h"
+
+namespace coop::proto {
+
+constexpr int kMaxPlayers = 4;  // the host chooses 2 to 4 creating the game (the copies take turns in CWorld::Players[1])
+constexpr uint8_t kServerId = 255;
+constexpr size_t kMaxChatLen = 160;
+constexpr size_t kWorldChunk = 16 * 1024;
+// ENet's disconnect data: 1 from a client that leaves (not a timeout), 2 from a server that stops (since 0.3.6: its
+// partners do not try to come back). Older ends send 0 and 1 and read nothing more into it.
+constexpr uint32_t kByeLeaving = 1, kByeServerStops = 2;
+
+enum Channel : uint8_t {
+    CH_RELIABLE = 0,  // ordered, reliable: events
+    CH_STATE = 1,     // unreliable sequenced: positions/states
+    CH_VOICE = 2,     // unreliable: voice frames
+    CH_BULK = 3,      // ordered, reliable: file transfers (save game)
+    CH_COUNT = 4,
+};
+
+enum MsgId : uint8_t {
+    // ---- client -> server ----
+    C_HELLO = 1,             // plain first: the key exchange's (api/net/Kex.h); sealed after S_KEX: the Hello
+    C_CHAT = 2,              // str text (may be a /command)
+    C_PROFILE_SAVE = 3,      // bytes profile (opaque for the server), u32 game (from the S_PROFILE it started from)
+    C_WORLD_BEGIN = 4,       // host uploads its save: u32 size, u32 crc, str label
+    C_WORLD_CHUNK = 5,       // u32 offset, bytes
+    C_WORLD_END = 6,
+    C_WORLD_REQUEST = 7,     // ask the server to send the current world save
+    C_STATUS = 8,            // u8 ClientStatus
+    C_WORLD_KEEP = 9,        // host: a fresh snapshot is impossible now (mission), send the stored world
+    C_WORLD_NEWGAME = 10,    // host: it plays a new game's prologue (no save of it can exist yet)
+    C_WORLD_FOLLOW = 11,     // host: the prologue is over but cannot be saved yet: partners follow in a new game
+    C_GAME_ID = 12,          // host: u32 game it plays (0 = unknown save): the partners' profiles are per game
+
+    // ---- server -> client ----
+    S_WELCOME = 20,          // see Welcome
+    S_REJECT = 21,           // str reason, str reasonEn (the same in English; empty when there is nothing to translate)
+    S_PLAYER_JOIN = 22,      // u8 id, str name, u8 isHost
+    S_PLAYER_LEAVE = 23,     // u8 id, u8 reason
+    S_CHAT = 24,             // u8 fromId (255 = server), u32 rgba, str text, str textEn (the server's own texts)
+    S_PROFILE = 25,          // bytes profile (empty when the player is new), u32 game it belongs to
+    S_WORLD_BEGIN = 26,      // u32 size, u32 crc, str label
+    S_WORLD_CHUNK = 27,      // u32 offset, bytes
+    S_WORLD_END = 28,
+    S_WORLD_NONE = 29,       // the host has not uploaded a save yet
+    S_HOST_CHANGED = 30,     // u8 newHostId
+    S_PINGS = 31,            // u8 count, {u8 id, u16 ping}
+    S_KICKED = 32,           // str reason, str reasonEn
+    S_WORLD_WANTED = 33,     // to the host: a partner needs the world, please upload a fresh snapshot
+    S_INVITE = 34,           // str invite code for internet play (when the server learned its public address)
+    S_WORLD_NEWGAME = 35,    // to a partner: start a new game and join the host where the prologue left it
+    S_WORLD_WAIT = 36,       // to a partner: the host plays a new game's prologue, keep waiting
+    S_KEX = 37,              // the server's half of the connection's key exchange (api/net/Kex.h, protocol 68), plain
+
+    // ---- relayed game messages (client <-> client) ----
+    G_FIRST = 64,
+    G_PLAYER_ONFOOT = 64,     // unreliable
+    G_PLAYER_DRIVER = 65,     // unreliable
+    G_PLAYER_PASSENGER = 66,  // unreliable
+    G_PLAYER_AIM = 67,        // reliable, partner -> host: u16 the person its player aims at (0 none), for the story mission
+    G_PLAYER_SPAWN = 68,      // reliable: (re)spawn, model, interior
+    G_PLAYER_DEATH = 69,      // reliable: i16 the default group's animation the sender's player fell with (its copies die so)
+    G_PLAYER_LOOK = 70,       // reliable: clothes, fat, muscle, u16 model, the special character's name (290-299) or the
+                              // own skin's (coop\skins, up to 64 bytes: the model is its number in the sender's game),
+                              // u8 fighting style, u8 its moves
+    G_PLAYER_STATS = 71,      // reliable: stats affecting the remote ped (skills, stamina, fight style)
+    G_PLAYER_WEAPONS = 72,    // reliable: weapon inventory
+    G_BULLET = 73,            // unreliable: the bullets the sender's player fired from a vehicle this frame, drawn on its copy
+                              // unless the copy fired itself (a drive-by mod, #76, Shots.cpp): u8 n, n x (vec3 from, vec3 to,
+                              // u8 weapon)
+    G_DAMAGE = 74,            // damage event addressed to the owner of the victim
+    G_EXPLOSION = 75,         // reliable: a blast went off (creator kind and id, type, position...), see Fire.cpp
+    G_PROJECTILE = 76,        // reliable: a grenade, a rocket... was thrown (creator, weapon, position, speed, target)
+    G_PLAYER_ENTER_CAR = 77,
+    G_PLAYER_EXIT_CAR = 78,
+    G_PLAYER_ANIM = 79,       // reliable: one-shot animations (eating, drinking, gestures); op 5: an activity of a player's
+                              // own animation file, by the block's name (Anims.cpp)
+
+    G_VEH_CREATE = 80,
+    G_VEH_REMOVE = 81,        // reliable: u16 netId, u8 1: the copy of another player's car cleared it off its spot (kept by none)
+    G_VEH_SYNC = 82,          // unreliable
+    G_VEH_OWNER = 83,         // ownership change request/announce
+    G_VEH_STATUS = 84,        // reliable: damage, colours, mods, locks, siren
+    G_VEH_HANDOVER = 85,      // reliable: u16 netId, u8 to: the owner gives its car away (its peds go before it)
+    G_VEH_SCRIPT_FREE = 86,   // reliable: u16 netId: a script of this game let go of its car (a mirror here)
+    G_PED_CREATE = 90,
+    G_PED_REMOVE = 91,
+    G_PED_SYNC = 92,          // unreliable
+    G_PED_OWNER = 93,         // reliable: u16 netId, u8 to: the owner gives its ped away (the mirror becomes its own)
+    G_PED_STATUS = 94,        // reliable: death, weapon, task hints
+    G_RESYNC = 95,            // reliable: "my game (re)started", the others announce their vehicles and peds again
+    G_OBJ_CREATE = 100,       // reliable: an object of the host's mission (its last u8: 1 liftable, 2 in the host's hands,
+                              // 4 no collision, 8 locked onto, 16 main.scm's own, 32 a car knocks it away: G_OBJ_HOLD 7)
+    G_OBJ_REMOVE = 101,       // reliable: it is gone (or broke)
+    G_OBJ_SYNC = 102,         // unreliable: it moved (and the same flags byte, i8 its interior; attached to a vehicle, then
+                              // u16 that vehicle's model, vec3 its place, vec3 offset, vec3 angles, 4 x f32 quaternion)
+    G_PICKUP_EVENT = 103,     // reliable: a pickup was collected, a tag painted; host: the tags and collectibles as they are
+                              // (to a restarted partner), its mission's SET_TAG_STATUS_IN_AREA
+    G_PICKUP_CREATE = 104,    // reliable: a pickup appeared (loot, the host's mission)
+    G_OBJ_DAMAGE = 105,       // reliable: the partner hit a mirror object, its owner applies it
+    G_FIRE = 106,             // reliable: a fire started (a script's on a car marked) / went out
+    G_ZONE = 107,             // reliable: gang densities of a territory
+    G_CHEAT = 108,            // reliable: a cheat that changes the shared world
+    G_ENEX = 109,             // reliable: entrances the host's scripts opened or closed
+
+    G_WORLD_STATE = 110,      // time, weather, gravity... (host -> all)
+    G_WANTED = 111,
+
+    G_MISSION_START = 120,
+    G_MISSION_END = 121,      // str the mission's text key when it was passed (from 0.3.6.1 on, else nothing)
+    G_TEXT = 122,             // subtitles / help / big messages
+    G_BLIP = 123,             // add/update/remove radar blip
+    G_MARKER = 124,           // 3d markers, checkpoints, script spheres
+    G_ONSCREEN = 125,         // timers and counters
+    G_FADE = 126,
+    G_CUTSCENE = 127,         // load/start/finish/skip
+    G_SCRIPT_VARS = 128,      // story progress (script global variables)
+    G_MISSION_REWARD = 129,
+    G_TELEPORT = 130,         // teleport request/command
+    G_GAME_EVENT = 131,       // misc one-shot events (audio, widescreen, camera shake)
+    G_MISSION_WAIT = 132,     // the host stands in a mission marker and waits for the partner: u8 on, 5 x f32 its area when
+                              // on, u8 1 at a marker of its mission (not at a mission's start)
+    G_WAYPOINT = 133,         // reliable: the player's map waypoint (set or cleared)
+    G_PROPERTY = 134,         // reliable: the player bought a property (its index in main.scm)
+    G_HOST_SAVED = 135,       // reliable: the host saved its game, the partners save their profiles
+    G_TAKE_WHEEL = 188,       // reliable: u16 vehicle, u8 to (its driver): the sender's mission drives the sender's player in
+                              // that car (TASK_CAR_DRIVE_TO_COORD), the driver moves over to a free seat (Players.cpp)
+    G_STEALTH = 187,          // reliable: u8 victim, u8 the knife's animation group: our player knifed that player from
+                              // behind (a stealth kill, decided in the attacker's game), the victim's game plays its part;
+                              // victim 0xFE: a person, u8 its owner and u16 its net id follow
+    G_EXPORT = 186,           // reliable: the docks' export list (Exports.cpp): i8 the car of the list just delivered (-1: the host
+                              // says the list), i32 what it paid, bytes the list: stage, all done, 10 x delivered, 42 x imports
+    G_MISSION_FX = 185,       // reliable, host -> partner: an effect of the story mission's script: u8 op (1 make, 2 play, 3 stop, 4 play
+                              // and kill, 5 kill), i32 its handle there; make: u16 command, str name, u8 kind, u16 id of what it
+                              // sits on (1 car, 2 ped, 3 the host, 4 mission object), 6 x f32 place and direction, u8 flag
+    G_MISSION_ENV = 184,      // reliable, host -> partner: what the story mission changed in its game: u8 kind (1 Area 69's SAM
+                              // sites, 2 the carrier's, 3 darkness, 4 its player's fire damage, 5 the carrier's siren), i32, i32
+                              // the command's values; 6 a rope of the host's (a crane's, a winch's): i32 the holder's net id,
+                              // bit 16 a vehicle, the rope's type in bits 20-22, f32 its length (MissionRules)
+    G_HOST_LOADED = 183,      // reliable, again every 15 s: u32 this load of the host's game (a new number each load): the
+                              // partners take back the weapons they had at its save (Progress.cpp)
+    G_MISSION_WEAPON = 136,   // reliable: u8 op (1 give, 2 take), u8 weapon, i32 ammo (CJ's count after the change):
+                              // the host's mission armed its CJ
+    G_CHECKPOINTS = 137,      // reliable: the host's script checkpoints and spheres (u8 n, records)
+    G_WORLD_OBJ = 138,        // a map object broke or moved (u16 model, origin, stage, flags, weapon[, pose, speeds]);
+                              // reliable for changes, unreliable while it moves
+    G_GARAGE = 139,           // reliable: u8 op, u8 garage: the partner's cars into the host's safe house store
+                              // (u8 n, u16 net ids), the host has them (same, then u8 full, u8 to), bring the stored ones
+                              // out, they come out (u8 to, u8 n, the records)
+    G_VEH_CLEAR = 140,        // reliable: u8 n, u16 net ids: the host's mission cleared an area (CLEAR_AREA), the
+                              // owners delete these empty cars of theirs there
+    G_WATER_CANNON = 141,     // unreliable: u16 vehicle, the jet's offset from it and speed (a fire truck shoots water)
+    G_TRAIN = 142,            // a train of the sender's game (u8 op, u16 id; state: kind, track, direction, rails, speed,
+                              // pos, u32 the sender's clock), unreliable; gone: reliable; drive (unreliable) and enter
+                              // (reliable): the sender's player at the wheel of its copy of the train of player u8
+                              // (rails, speed)
+    G_MISSION_AUDIO = 143,    // reliable, host -> partner: u8 op, u8 slot of the mission's speech (load: i32 sample;
+                              // attach: u8 kind, u16 net id; position: vec3; play; clear)
+    G_GARAGE_DOOR = 144,      // reliable: u8 garage, u8 door of a shop garage (0 shut, 1 open, 2 none: the sender's
+                              // door follows ours)
+    G_PROP = 145,             // reliable: u8 op, u16 id of an object the sender's player or ped holds or carries
+                              // (state: model, holder, how it hangs, look, own animation; gone; hit: u8 its owner,
+                              // f32 damage, u8 weapon, the sender's shot at its copy of a joint range's target)
+    G_PED_SPEECH = 146,       // reliable: u8 player/ped/vehicle, u16 net id, the line it starts (context, bank, sound,
+                              // delay, volume, forced); a vehicle's: a police helicopter's or boat's loudspeaker
+    G_MISSION_POLICY = 147,   // reliable, host -> partner: the mission's police rules (u8 max wanted, u8 back-off bits,
+                              // f32 wanted multiplier), u8 city level (STAT_CITY_UNLOCKED), u8 1: its stars were cleared,
+                              // f32 density of people, f32 density of cars, u8 stars the mission set for CJ, bit 7 for no drop (0xFF: none now)
+    G_VEH_SCRIPT = 148,       // reliable, host -> the driver's game: the host's mission moved, turned or froze a car that
+                              // the other player drives (u16 car, u8 its owner, u16 command, its three parameters)
+    G_INTERIOR_POP = 149,     // reliable, host -> partner: i8 area, vec3 at: its game made that interior's people
+    G_MAP_EDIT = 150,         // reliable, host -> partner: u16 command, vec3, f32 radius, i32 model, i32 state or model: a
+                              // map edit of the host's mission (an object's collision or visibility, a building's model)
+    G_PHOTO = 151,            // reliable, partner -> host: u8 n, u16 peds, u8 m, u16 mission objects: the host's own that
+                              // the partner's camera took (their copies there), for the mission's photo checks
+    G_IPL = 152,              // reliable, host -> partner: u8 op (0 in, 1 out, 2 out when far), str name: a part of the
+                              // map the host's mission brings in or takes out (REQUEST_IPL / REMOVE_IPL...); op 3, u16 n,
+                              // n x (str name, u8 held in): every part's state by name after the partner's game (re)started
+                              // (older games drop op 3 as an unknown op)
+    G_HELI_SHOT = 153,        // reliable: u16 helicopter, vec3 gun from it, vec3 aimed at, u8 damage: a round of a police
+                              // helicopter of the sender's game
+    G_CONTACTS = 154,         // reliable, host -> partner: u8 n, the story's mission start points of the host's radar
+                              // (vec3, u8 sprite, u8 flags, u8 display, u32 colour, u16 size, i16 entrance)
+    G_GANG_WAR = 155,         // reliable: u8 fought: a gang war of the sender's game is being fought (sent on a change and
+                              // every 3 s while it is), u8 flags (host: 1 wars on, 2 the story holds them, 4 on a mission,
+                              // 8 a defence), u16 the district fought for (0xFFFF none)
+    G_SIDE = 156,             // reliable: u8 op (1 offer, 2 accept, 3 decline, 4 end, 5 leave, 6 pay, 7 drop, 8 resync, 9
+                              // loot, 10 taken, 11 alarm, 12 the host's marks and texts now are of a joint activity: money 1,
+                              // or no more: 0; 13 repair), u8 to (a player, 255 all), str name (the side activity's mission
+                              // script), i32 money (pay: a fare as it came, both ways while who joined a taxi job drives its
+                              // own; end: the rest it paid; taken: the thing's model); drop: vec3 the leader's courier ring
+                              // its package went into; resync: who joined is back from its own taxi job, the leader sends all
+                              // it shows again; loot: who joined a burglary put a thing into the van; taken: vec3 the place
+                              // of a house's thing the sender lifted; alarm: vec3 where the residents woke for the sender;
+                              // repair: money is the health Blood Ring's script gave the receiver's car in the sender's game
+    G_SCENE_CAM = 157,        // host -> partner, a scene of its story mission on the engine: u8 op 1 sample (state
+                              // channel): u8 scene, u8 shot, u32 host ms, vec3 camera, vec3 front, f32 fov, i8 area, u8
+                              // flags (1 wide, 2 control off); u8 op 2 end (reliable): u8 scene; u8 op 3 the
+                              // story's credits (reliable, from 0.3.6.1 on, older ones drop it): u8 1 roll, 0 over
+    G_TURF_WAR = 158,         // reliable: a gang war the partner's game fights: u8 op (1 start, 2 zone, 3 end, 4 stop), u16
+                              // zone info, then start: u16 navigation zone, u8 gang; zone: 16 zone bytes; end: u8 result
+    G_STAT_SYNC = 159,        // reliable: u8 full (0 changes, 1 all records: answer, 2 the answer), u8 n, n x {u16 stat,
+                              // u8 rule (1 add, 2 max, 3 min non-zero, 4 set: host -> partner), u32 value}
+    G_SIDE_DONE = 160,        // reliable: u8 n, n x {u16 global, i32 value}: side jobs and challenges done in the sender's
+                              // game (the receiver sets the flag and gives its reward)
+    G_BEAT = 161,             // reliable, host -> partner: a music minigame of its story mission: u8 op 1 lowrider (i16 track,
+                              // u8 kind, vec3 the host's car, f32 heading), 2 play, 3 stop, 5 dance (u8 streamed script,
+                              // vec3 spot, f32 heading, i16 track, f32[30] its five fixed cameras: x, y, z, then aim x, y, z)
+    G_BEAT_SCORE = 162,       // reliable, partner -> host: u8 op (1 joined, 2 points, 3 done), u8 kind, i32 beat, i32 points
+                              // (the lowrider: this beat's; the dance: its running total)
+    G_MISSION_IFP = 165,      // reliable, host -> partner: u8 1 the story mission loads an animation file (REQUEST_ANIMATION),
+                              // 0 lets it go; str its name: the partner keeps it in memory too, for its scenes' gestures
+    G_MISSION_FACE = 166,     // reliable, host -> partner: a scene's face talk: u8 kind (2 ped, 3 player), u16 id, i32 ms
+                              // (0: it stops)
+    G_CAR_DOOR = 167,         // reliable, host -> partner: the story mission's door command on a car: u16 car, u16 opcode
+                              // (OPEN_CAR_DOOR, CLOSE_ALL_CAR_DOORS, POP_CAR_DOOR, FIX_CAR_DOOR, OPEN_CAR_DOOR_A_BIT),
+                              // i32 door, i32 its other parameter (the bits of a float for OPEN_CAR_DOOR_A_BIT)
+    G_NOISE = 168,            // reliable, partner -> host: its own noise meter of "Home Invasion" is full
+    G_MISSION_HINT = 169,     // reliable, host -> partner: u8 1 show (0 take away) a help of the host's mission meant for the
+                              // partner's own doing, str its GXT key (the crate's load at the van)
+    G_MISSION_LOOK_AT = 170,  // reliable, host -> partner: a scene's head turn (TASK_LOOK_AT_CHAR): u8 kind (2 ped, 3 player),
+                              // u16 id of who looks, the same of whom, i32 ms
+    G_PED_NO_COLLIDE = 171,   // reliable, host -> partner: SET_CHAR_USES_COLLISION_CLOSEST_OBJECT_OF_TYPE of the story mission
+                              // on a shared person: u8 kind, u16 id, vec3 at, f32 radius, i32 model, u8 state
+    G_PED_ATTACH = 172,       // reliable, host -> partner: the story mission puts a shared person on a car (ATTACH_CHAR_TO_CAR):
+                              // u8 1 on (0 off), u8 kind, u16 id, u16 car, vec3 offset, i32 heading, f32 range, i32 weapon
+    G_MARK_COLOUR = 173,      // reliable: str the colour the sender chose for its own mark on the others' radar (white, red,
+                              // green, blue, yellow, RRGGBB; empty: the allies' blue), on a change and every 15 s
+    G_CONTEST = 174,          // reliable: a side activity as a contest: u8 op (1 call, 2 accept, 3 decline, 4 state, 5
+                              // cancel), u8 to (a player, 255 all), u8 activity, i32 variant (the race), the sender's run: u8
+                              // state (0 not started, 1 playing, 2 done), u8 ok, i32 value, i32 place; u8 why (decline, cancel)
+    G_POOL = 175,             // pool for two (POOL2's two-player mode across games, Pool.cpp): u8 op, u8 to; 1 start, 2 end,
+                              // 3 fail u8 (0 the owner's game started alone, 1 it left the table), 7 result u8 (0 owner won,
+                              // 1 the second player): reliable, each with its u8. 9 stake i32 (owner: its bet; second
+                              // player: less, all it has), reliable: the loser gives it to the winner. 4 view (owner:
+                              // camera vec3 src, vec3 front,
+                              // f32 fov; the opponent's place vec3, f32 heading, i16 block, i16 anim, f32 time, f32 speed, u16
+                              // flags; u8 turn, i8 area; the opponent's cue's own animation: i16 block, i16 anim, f32 time,
+                              // u16 flags; since 0.3.6.1, read only when there: the owner's own player's animation u32 its
+                              // IFP block's name's key, u32 its name's key, f32 time, f32 speed, its cue's u32, u32, f32
+                              // time; u8 1 the corner's cue ball is on the screen, f32 x, y the struck point on it, -1..1),
+                              // 5 objects (u8 n, n x u8 slot, u16 model, vec3, quat, u8 look: 1 shown, 2 the
+                              // opponent's cue, in the second player's hand, bits 2-7 its scale in 32nds, 0 for 1.0
+                              // from older games), 6 input (second player: its pad's 20 values i16, u8
+                              // joypad, f32 mouse x, y), 8 table (to 255: any game with a POOL2 of its own, u16 model, vec3,
+                              // quat: the others' table stands so): unreliable
+    G_TP_ASK = 176,           // reliable: /tp and /tphere as requests (Teleport.cpp): u8 op (1 may I come over, 2 come over to
+                              // me, 3 yes, 4 no), u8 to. The asker's game carries a yes out (/tphere: G_TELEPORT)
+    G_MONEY = 177,            // reliable: the players' money (F2, Money.cpp): u8 op; 1 what the sender has now, i32; 2 a gift,
+                              // u8 to, i32; 3 the gift came, u8 to (its giver), i32; 4 host -> partner: its share of what
+                              // Big Smoke's courier paid the host (Courier.cpp), u8 to, i32
+    G_WEAPON_GIFT = 178,      // reliable: a weapon as a gift (F2, WeaponGift.cpp): u8 op (1 give, 2 it came, 3 back: its slot
+                              // holds another weapon there, or a mod's weapon that game has not), u8 to, u8 weapon, i32
+                              // rounds, u16 weapon (0.3.6, #180: a mod's weapon past the parachute; the byte holds 0 past 255)
+    G_RADIO = 181,            // reliable, from a driver with players in its car (Radio.cpp): u16 vehicle, i8 station, u8 n,
+                              // n x {i32 track, i8 type, i8 index} queued, u8 track flags, i32 ms into the first, i32 its
+                              // length (no tracks: the radio off or the User Track Player)
+    G_EMOTE = 182,            // reliable: an emote for two (features/anims/Emotes.cpp): u8 op (1 shall we, 2 no, 3 go: the
+                              // sender stands in front of the other one and starts, 4 stop), u8 to, u16 the emote's number
+    G_RC = 180,               // reliable, Zero's missions for two (RcToys.cpp): u8 op; 1 host -> partners: u8 on, u16 the toy's
+                              // model (362, the minigun's: a turret), vec3 where, f32 heading, i8 area (its turret or toy is
+                              // on: the partner gets one); 2 any: u16 the net id of the sender's own toy (0: none), spared
+                              // without friendly fire and seen from (RemoteViewDistance)
+    G_RACE = 179,             // a race for two (Race.cpp), its owner -> the one who joined: u8 op, u8 to; 1 state (unreliable,
+                              // 4 a second): u8 place, u8 racers, u8 the owner's place, u8 lap, u8 laps, vec3 its next
+                              // checkpoint, vec3 the one after, u8 checkpoint type, f32 size; 2 done (reliable): u8 place,
+                              // u8 racers, u8 finished (0: the race ended first); 3 watch (to 255, unreliable, twice a
+                              // second): u8 the racer's place, u8 racers, for one riding with it or near it
+    G_MISSION_LOOK = 164,     // reliable, host -> partner: what the story mission put on its player, worn over the
+                              // partner's own look: u8 n, n x (u8 key index 0..27 of CPedClothesDesc, u32 key); 0: off
+    G_OBJ_HOLD = 163,         // reliable: the partner holds the copy of a host's mission object: u8 op (1 hold, 2 release,
+                              // 3 enter pressed, 4 deny: host -> partner, 5 on its toy's magnet, 6 its put down began,
+                              // 7 its car knocks it away: ten a second unreliable, the last one reliable, only of an
+                              // object flagged 32), u16 object, release: vec3 pos, quat rot; 7: vec3 pos, quat rot,
+                              // vec3 move and vec3 turn speed (the game's units), u8 still moving
+    G_HOST_VARS = 189,        // reliable, a host that plays on a phone (Welcome::phoneHost) and its partners: u8 op; 1 partner
+                              // -> host: send them; 2 host -> partners: u16 n, n x {u16 offset, i32 value}: its story's
+                              // variables by the offsets of the PC's main.scm (the phone pairs its mainv1.scm's with them),
+                              // values only, sent off its missions; the partner puts them over its own world's
+    G_KNOCK_OFF = 190,        // reliable, the game that runs a bike -> the player riding behind on it: u8 to, u16 vehicle,
+                              // vec3 the bike's move speed, vec3 its impact velocity, f32 damage intensity, f32 force,
+                              // u8 type, u8 direction: the CEventKnockOffBike that threw that player's copy off here; its
+                              // own game knocks its player off with the same one. A game with no handler for it (before
+                              // 28.11) gets off the bike as before: no new protocol version
+
+    G_VOICE = 200,            // unreliable: voice frame
+    G_LAST = 255,
+};
+
+inline bool IsRelayed(uint8_t id) { return id >= G_FIRST; }
+
+enum ClientStatus : uint8_t {
+    STATUS_MENU = 0,
+    STATUS_LOADING = 1,
+    STATUS_INGAME = 2,
+    STATUS_PAUSED = 3,
+};
+
+enum LeaveReason : uint8_t { LEAVE_QUIT = 0, LEAVE_TIMEOUT = 1, LEAVE_KICKED = 2 };
+
+struct Hello {
+    uint32_t protocol = 0;
+    std::string version;
+    std::string name;
+    std::string password;
+    // the game that started the server got this from it and is its host (--host-token); empty from everyone else. Up to
+    // 0.3.4 a flag asked for the role, and on a server with a reserved host any client had it while that player was away.
+    std::string hostToken;
+    uint32_t exeSize = 0;
+
+    void Write(Writer& w) const {
+        w.U32(protocol);
+        w.Str(version, 32);
+        w.Str(name, 64);
+        w.Str(password, 64);
+        w.Str(hostToken, 32);
+        w.U32(exeSize);
+    }
+    bool Read(Reader& r) {
+        protocol = r.U32();
+        version = r.Str(32);
+        name = r.Str(64);
+        password = r.Str(64);
+        hostToken = r.Str(32);
+        exeSize = r.U32();
+        return r.Ok();
+    }
+};
+
+struct PlayerEntry {
+    uint8_t id = 0;
+    std::string name;
+    bool isHost = false;
+};
+
+struct Welcome {
+    uint8_t yourId = 0;
+    uint8_t hostId = 0;
+    std::string serverName;
+    std::string motd, motdEn;
+    bool worldAvailable = false;
+    bool friendlyFire = false;  // the players can hurt each other (the host chose it creating the game)
+    bool partnerTeleport = true;  // the partners may use /tp and /tphere (the host's choice too)
+    bool sharedLife = false;      // a partner's death fails the host's story mission (the host's choice too)
+    bool partnerCheats = true;    // the partners' cheat codes work (the host's choice too; 0.3.3's servers send none)
+    // the host plays on a phone (the server runs inside its game): its world cannot come as a PC save, a partner plays
+    // its own with the host's story in it (G_HOST_VARS)
+    bool phoneHost = false;
+    std::vector<PlayerEntry> players;  // already connected players (excluding you)
+
+    void Write(Writer& w) const {
+        w.U8(yourId);
+        w.U8(hostId);
+        w.Str(serverName, 64);
+        w.Str(motd, 512);
+        w.Bool(worldAvailable);
+        w.U8((uint8_t)players.size());
+        for (auto& p : players) {
+            w.U8(p.id);
+            w.Str(p.name, 64);
+            w.Bool(p.isHost);
+        }
+        w.Str(motdEn, 512);
+        w.Bool(friendlyFire);
+        w.Bool(partnerTeleport);
+        w.Bool(sharedLife);
+        w.Bool(partnerCheats);
+        w.Bool(phoneHost);
+    }
+    bool Read(Reader& r) {
+        yourId = r.U8();
+        hostId = r.U8();
+        serverName = r.Str(64);
+        motd = r.Str(512);
+        worldAvailable = r.Bool();
+        uint8_t n = r.U8();
+        players.clear();
+        for (uint8_t i = 0; i < n && r.Ok(); ++i) {
+            PlayerEntry p;
+            p.id = r.U8();
+            p.name = r.Str(64);
+            p.isHost = r.Bool();
+            players.push_back(p);
+        }
+        motdEn = r.Str(512);
+        friendlyFire = r.Bool();
+        partnerTeleport = r.Bool();
+        sharedLife = r.Bool();
+        partnerCheats = r.Remaining() ? r.Bool() : true;
+        phoneHost = r.Remaining() ? r.Bool() : false;
+        return r.Ok();
+    }
+};
+
+}  // namespace coop::proto
+
+=== OCORRENCIAS DE LIMITES DE JOGADORES ===
+src/client/pages/players-menu/PlayersMenu.cpp:283:            const RemotePlayer* rp = Players::Instance().Get(id);
+src/client/pages/connect-menu/ConnectMenu.cpp:651:                players = 2 + (players - 2 + d + proto::kMaxPlayers - 1) % (proto::kMaxPlayers - 1);
+src/client/shared/game/Game.h:405:constexpr uintptr_t Players = 0xB7CD98;          // CWorld::Players[2]
+src/client/shared/lib/steam/SteamWay.cpp:30:constexpr size_t kMaxPlayers = 8;
+src/client/shared/lib/steam/SteamWay.cpp:164:                if (m_peers.size() >= kMaxPlayers || !m_carrier.Allowed(from)) continue;
+src/client/shared/config/Config.cpp:54:    maxPlayers = std::clamp(ini.GetInt("connect", "max_players", maxPlayers), 2, proto::kMaxPlayers);
+src/client/features/fire/Fire.cpp:117:        RemotePlayer* rp = Players::Instance().Get((uint8_t)id);
+src/client/features/fire/Fire.cpp:398:        if (RemotePlayer* rp = Players::Instance().FindByPed((CPed*)e)) return kind = ON_PLAYER, id = rp->id, true;
+src/client/features/fire/Fire.cpp:459:        RemotePlayer* rp = Players::Instance().Get(from);
+src/client/features/population/Population.cpp:62:        auto covers = [&](const RemotePlayer* src) {
+src/client/features/population/Population.cpp:72:        const RemotePlayer* host = Players::Instance().Get(source);
+src/client/features/population/Population.cpp:127:    const RemotePlayer* rp = Players::Instance().Get(who);
+src/client/features/trains/Trains.cpp:184:        RemotePlayer* rp = Players::Instance().Get(from);
+src/client/features/trains/Trains.cpp:297:        RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/trains/Trains.cpp:325:    const RemotePlayer* rp = train->Driver() ? Players::Instance().FindByPed(train->Driver()) : nullptr;
+src/client/features/progress/Progress.cpp:879:    if (RemotePlayer* rp = Players::Instance().Get(from)) rp->stats = std::move(stats);
+src/client/features/progress/Progress.cpp:1148:            RemotePlayer* rp = Players::Instance().Get(id);
+src/client/features/damage/Damage.cpp:127:bool IsRemotePlayerEntity(CEntity* e) {
+src/client/features/damage/Damage.cpp:145:    if (IsRemotePlayerEntity(e)) return true;
+src/client/features/damage/Damage.cpp:222:        bool fromRemote = IsRemotePlayerEntity(creator);
+src/client/features/damage/Damage.cpp:239:        if (RemotePlayer* rp = Players::Instance().FindByPed(victim)) {
+src/client/features/damage/Damage.cpp:295:bool TheirFire(uintptr_t f) { return f && (g_theirFires.count(f) || IsRemotePlayerEntity(Ref<CEntity*>(f + 0x14))); }  // m_pEntityCreator
+src/client/features/damage/Damage.cpp:316:    bool theirs = Net().Online() && (IsRemotePlayerEntity(creator) || TheirFire(g_fireNow));
+src/client/features/damage/Damage.cpp:330:    bool theirs = Net().Online() && (creator ? IsRemotePlayerEntity(creator) : TheirFire(g_fireNow));
+src/client/features/damage/Damage.cpp:437:        if (const RemotePlayer* rp = Players::Instance().FindByPed(target)) g_stealthVictim = rp->id, g_stealthSinceMs = NowMs();
+src/client/features/damage/Damage.cpp:451:    const RemotePlayer* rp = g_stealthVictim != 0xFF ? Players::Instance().Get(g_stealthVictim) : nullptr;
+src/client/features/damage/Damage.cpp:488:    const RemotePlayer* rp = Players::Instance().Get(from);
+src/client/features/damage/Damage.cpp:506:    const RemotePlayer* rp = Players::Instance().Get(from);
+src/client/features/damage/Damage.cpp:541:        RemotePlayer* rp = Players::Instance().FindByPed(p);
+src/client/features/damage/Damage.cpp:573:        if (!IsCollision(weapon) && IsRemotePlayerEntity(damager)) return;
+src/client/features/damage/Damage.cpp:603:        if (RemotePlayer* rp = Players::Instance().FindByPed((CPed*)killer)) {
+src/client/features/damage/Damage.cpp:630:    const RemotePlayer* rp = Players::Instance().Get(from);
+src/client/features/damage/Damage.cpp:732:bool ByCopy(CEntity* e) { return Net().Online() && IsRemotePlayerEntity(e); }
+src/client/features/aboard/Aboard.cpp:159:    const RemotePlayer* driver = v->Driver() ? Players::Instance().FindByPed(v->Driver()) : nullptr;
+src/client/features/aboard/Aboard.cpp:244:    const RemotePlayer* driver = v->Driver() ? Players::Instance().FindByPed(v->Driver()) : nullptr;
+src/client/features/aboard/Aboard.cpp:407:    const RemotePlayer* driver = v && v->Driver() ? Players::Instance().FindByPed(v->Driver()) : nullptr;
+src/client/features/world-objects/WorldObjects.cpp:348:    const RemotePlayer* rp = Players::Instance().Get(from);
+src/client/features/shots/Shots.cpp:58:    if (RemotePlayer* rp = by->IsPed() ? Players::Instance().FindByPed((CPed*)by) : nullptr) {
+src/client/features/shots/Shots.cpp:113:void Draw(RemotePlayer& rp, const Bullet& b) {
+src/client/features/shots/Shots.cpp:201:            RemotePlayer* rp = Players::Instance().Get(it->player);
+src/client/features/props/Props.cpp:409:        RemotePlayer* rp = Players::Instance().Get(c.from);
+src/client/features/mission-objects/Objects.cpp:675:        const RemotePlayer* rp = Players::Instance().Get(no.magnetBy);
+src/client/features/mission-objects/Objects.cpp:693:    const RemotePlayer* rp = Players::Instance().Get(no.heldBy);
+src/client/features/mission-objects/Objects.cpp:709:    const RemotePlayer* rp = Players::Instance().Get(no.heldBy);
+src/client/features/mission-objects/Objects.cpp:744:        const RemotePlayer* rp = Players::Instance().Get(from);
+src/client/features/mission-objects/Objects.cpp:801:        if (const RemotePlayer* rp = Players::Instance().Get(from); rp && rp->ped) TakeUp(rp->ped, no.obj);
+src/client/features/mission-objects/Objects.cpp:815:        const RemotePlayer* rp = Players::Instance().Get(from);
+src/client/features/mission-objects/Objects.cpp:1022:                const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/mission-objects/Objects.cpp:1183:        const RemotePlayer* rp = Players::Instance().Get(no.heldBy);
+src/client/features/radio/Radio.cpp:167:RemotePlayer* RemoteDriver() {
+src/client/features/radio/Radio.cpp:250:void TrackRide(RemotePlayer* driver) {
+src/client/features/radio/Radio.cpp:282:    RemotePlayer* rp = RemoteDriver();
+src/client/features/garages/Garages.cpp:473:    uint8_t their[proto::kMaxPlayers] = {DOOR_NONE, DOOR_NONE, DOOR_NONE, DOOR_NONE};
+src/client/features/garages/Garages.cpp:474:    static_assert(proto::kMaxPlayers == 4, "their's initialiser names each player");
+src/client/features/garages/Garages.cpp:505:    const RemotePlayer* rp = Players::Instance().Get(from);
+src/client/features/garages/Garages.cpp:509:    bool theyRide = rp->mode != RemotePlayer::Mode::OnFoot, theyOut = rp->state.area != 0;  // the garages are outdoors
+src/client/features/garages/Garages.cpp:536:        float r = rp.mode == RemotePlayer::Mode::Driver ? 10.0f : rp.mode == RemotePlayer::Mode::OnFoot ? 4.0f : 0.0f;
+src/client/features/garages/Garages.cpp:572:    for (uint8_t i = 0; on && i < proto::kMaxPlayers && remote == DOOR_NONE; ++i)
+src/client/features/garages/Garages.cpp:620:    if (!r.Ok() || from == Net().MyId() || from >= proto::kMaxPlayers || id < 0 || id >= kMaxGarages || v > DOOR_NONE) return;
+src/client/features/garages/Garages.cpp:649:            if (id < proto::kMaxPlayers) d.their[id] = DOOR_NONE;
+src/client/features/voice/Voice.cpp:526:        if (RemotePlayer* rp = Players::Instance().Get(from)) rp->heardMs = h.lastHeardMs;  // its name tag
+src/client/features/voice/Voice.cpp:547:        const RemotePlayer* rp = Players::Instance().Get(id);
+src/client/features/waypoint/Waypoint.cpp:140:    const RemotePlayer* by = latest ? Players::Instance().Get(setter) : nullptr;
+src/client/features/waypoint/Waypoint.cpp:158:        const RemotePlayer* rp = Players::Instance().Get(id);
+src/client/features/zones/Zones.cpp:120:        const RemotePlayer* rp = NowMs() < until ? Players::Instance().Get(id) : nullptr;
+src/client/features/zones/Zones.cpp:147:    const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/anims/Anims.cpp:176:    RemotePlayer* rp = Players::Instance().FindByPed(ped);
+src/client/features/anims/Anims.cpp:271:        // in a cutscene both games animate the partner themselves (ScenePartner), idle variations included
+src/client/features/anims/Anims.cpp:284:            if (RemotePlayer* rp = Players::Instance().Get(id)) {
+src/client/features/anims/Anims.cpp:314:        RemotePlayer* rp = Players::Instance().Get(from);
+src/client/features/anims/Anims.cpp:474:            RemotePlayer* rp = Players::Instance().Get(id);
+src/client/features/anims/Anims.cpp:477:            bool inCar = rp->mode != RemotePlayer::Mode::OnFoot;
+src/client/features/anims/Anims.cpp:541:            RemotePlayer* rp = w.applied && w.seq == w.appliedSeq && w.timed.Held() ? Players::Instance().Get(id) : nullptr;
+src/client/features/anims/Emotes.cpp:759:const RemotePlayer* Partner(CPlayerPed* me) {
+src/client/features/anims/Emotes.cpp:760:    const RemotePlayer* best = nullptr;
+src/client/features/anims/Emotes.cpp:763:        if (!rp.ped || !rp.hasState || rp.mode != RemotePlayer::Mode::OnFoot || rp.ped->InVehicle() || rp.state.area != game::PlayerArea(me))
+src/client/features/anims/Emotes.cpp:773:bool Spot(const RemotePlayer& rp, float apart, CVector& out, float& headingDeg) {
+src/client/features/anims/Emotes.cpp:1042:    const RemotePlayer* rp = Net().Online() ? Partner(me) : nullptr;
+src/client/features/anims/Emotes.cpp:1074:    const RemotePlayer* rp = Players::Instance().Get(a.who);
+src/client/features/ped-speech/PedSpeech.cpp:48:const RemotePlayer* HearerOf(const CVector& p, int8_t area) {
+src/client/features/ped-speech/PedSpeech.cpp:71:            if (const RemotePlayer* rp = HearerOf(e->GetPosition(), ((CPed*)e)->AreaCode())) {
+src/client/features/ped-speech/PedSpeech.cpp:186:        RemotePlayer* rp = Players::Instance().Get(from);
+src/client/features/teleport/Teleport.cpp:84:    const RemotePlayer* rp = Players::Instance().Get(q.who);
+src/client/features/teleport/Teleport.cpp:146:    const RemotePlayer* target = Players::Instance().Get(who);
+src/client/features/skins/Skins.cpp:10://    our player's in our own cutscenes, the host's in the host's on a partner's screen. The scene's animation moves its
+src/client/features/story/mission-speech/MissionSpeech.cpp:1:// The speech of the host's missions (the lines people say outside cutscenes) in the partner's game too. A mission
+src/client/features/story/mission-speech/MissionSpeech.cpp:142:    const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/mission-speech/MissionSpeech.cpp:151:            const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/jobs/Jobs.cpp:45:        if (RemotePlayer* rp = Players::Instance().Get(id); rp && rp->ped && IsPedValid(rp->ped)) out.push_back(rp->ped);
+src/client/features/story/jobs/Jobs.cpp:202:    const RemotePlayer* rp = Players::Instance().FindByPed(helper);
+src/client/features/story/jobs/Jobs.cpp:618:    const RemotePlayer* rp = Players::Instance().Get(SideLeader());
+src/client/features/story/cutscene-partner/ScenePartner.h:33:// A cutscene is being loaded: the partner's animations, the cigarette and what the map needs for this scene are loaded
+src/client/features/story/cutscene-partner/ScenePartner.h:44:// The spot for the current shot. False: no cutscene with CJ (yet) to place the partner in.
+src/client/features/story/cutscene-partner/ScenePartner.cpp:1:#include "features/story/cutscene-partner/ScenePartner.h"
+src/client/features/story/cutscene-partner/ScenePartner.cpp:734:struct Car {  // a vehicle of the cutscene (a prop: no collision, it may drive through the partner)
+src/client/features/story/cutscene-partner/ScenePartner.cpp:2639:    if (strncmp(name, g_cutscene, 8) != 0) {  // another cutscene: its own look for the partner
+src/client/features/story/courier/Courier.cpp:68:bool OfRemotePlayer(CEntity* e) {
+src/client/features/story/courier/Courier.cpp:76:    bool asPlayers = damager && Net().Online() && (v->PhysicalFlags() & CPhysical::PF_INVULNERABLE) && OfRemotePlayer(damager) &&
+src/client/features/story/mission-rules/MissionRules.cpp:515:    const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/mission-rules/MissionRules.cpp:596:    const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/race/Race.cpp:146:    const RemotePlayer* rp = Players::Instance().Get(with);
+src/client/features/story/race/Race.cpp:215:    const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/race/Race.cpp:285:    const RemotePlayer* rp = Players::Instance().Get(from);
+src/client/features/story/contest/Contest.cpp:416:    const RemotePlayer* caller = Players::Instance().Get(from);
+src/client/features/story/contest/Contest.cpp:421:        if (const RemotePlayer* rp = caller; rp && rp->ped && rp->hasState) {
+src/client/features/story/rc-toys/RcToys.cpp:436:            if (RemotePlayer* rp = Players::Instance().Get(from)) rp->toyNetId = id;
+src/client/features/story/missions/Missions.cpp:12://      cutscenes   - the partner loads and plays the same cutscene (G_CUTSCENE);
+src/client/features/story/missions/Missions.cpp:43:#include "features/story/cutscene-partner/ScenePartner.h"
+src/client/features/story/missions/Missions.cpp:351:char g_cutsceneName[32] = {};  // last loaded cutscene, for partners joining during it
+src/client/features/story/missions/Missions.cpp:998:    const RemotePlayer* rp = kind == 3 ? Players::Instance().Get((uint8_t)id) : nullptr;
+src/client/features/story/missions/Missions.cpp:1253:    const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/missions/Missions.cpp:1439:        const RemotePlayer* first = Players::Instance().Get(FirstPartner());
+src/client/features/story/missions/Missions.cpp:1440:        NetVehicle* nv = first && first->mode == RemotePlayer::Mode::Driver ? Vehicles::Instance().Find(first->vehNetId) : nullptr;
+src/client/features/story/missions/Missions.cpp:1485:const RemotePlayer* LivingPartner(uint8_t prefer) {
+src/client/features/story/missions/Missions.cpp:1487:    const RemotePlayer* best = nullptr;
+src/client/features/story/missions/Missions.cpp:1502:    if (const RemotePlayer* rp = s && StoryMission(s) ? LivingPartner(g_down.by) : nullptr) {
+src/client/features/story/missions/Missions.cpp:1518:void Revive(CPlayerPed* me, const RemotePlayer& rp) {
+src/client/features/story/missions/Missions.cpp:1610:    const RemotePlayer* rp = LivingPartner(g_down.by);
+src/client/features/story/missions/Missions.cpp:1707:        RemotePlayer* rider = it->kind == 3 ? Players::Instance().Get((uint8_t)it->id) : nullptr;
+src/client/features/story/missions/Missions.cpp:2854:    const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/missions/Missions.cpp:2909:    const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/missions/Missions.cpp:2976:        const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/missions/Missions.cpp:3277:bool PartnerWorldHolds(uint8_t id, const RemotePlayer* rp, const Area& marker) {
+src/client/features/story/missions/Missions.cpp:3309:    const RemotePlayer* rp = Players::Instance().Get(id);
+src/client/features/story/missions/Missions.cpp:3334:        RemotePlayer* rp = Players::Instance().Get(id);
+src/client/features/story/missions/Missions.cpp:3638:// cutscene: a partner whose game has no such key (another translation) was left with none (#55). The partner shows the
+src/client/features/story/missions/Missions.cpp:4088:    // A cutscene prints its subtitles itself, by keys of the mission's text table (CCutsceneMgr's text list). The partner
+src/client/features/story/missions/Missions.cpp:4125:// in a host's cutscene on the partner's screen it is built from the host's ped.
+src/client/features/story/missions/Missions.cpp:4223:    if (const RemotePlayer* host = Players::Instance().Get(Net().HostId()); host && host->ped) {
+src/client/features/story/missions/Missions.cpp:4359:    const RemotePlayer* rp = Players::Instance().Get(id);
+src/client/features/story/missions/Missions.cpp:4417:    const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/missions/Missions.cpp:4566:            const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/missions/Missions.cpp:4595:        if (const RemotePlayer* host = Players::Instance().Get(Net().HostId()); host && host->ped)
+src/client/features/story/missions/Missions.cpp:4674:            const RemotePlayer* driver = v && v->Driver() != me ? Players::Instance().FindByPed(v->Driver()) : nullptr;
+src/client/features/story/missions/Missions.cpp:4675:            if (driver && !named && (area == 0 || driver->mode != RemotePlayer::Mode::OnFoot) && !IsGunCar(v)) return;
+src/client/features/story/missions/Missions.cpp:4678:            const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/missions/Missions.cpp:4680:            bool besideHostVehicle = host && host->hasState && host->mode != RemotePlayer::Mode::OnFoot &&
+src/client/features/story/missions/Missions.cpp:4708:        if (const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/missions/Missions.cpp:4709:            host && host->hasState && host->mode != RemotePlayer::Mode::OnFoot && area == 0 && !g_inScene)
+src/client/features/story/missions/Missions.cpp:4776:            else if (RemotePlayer* rp = Players::Instance().FindByPed(p)) b.entKind = 3, b.entId = rp->id;
+src/client/features/story/missions/Missions.cpp:4834:        if (const RemotePlayer* rp = Players::Instance().Get((uint8_t)b.entId); rp && b.entId != Net().MyId()) p = rp->ped;
+src/client/features/story/missions/Missions.cpp:4991:    const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/missions/Missions.cpp:5133:    const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/missions/Missions.cpp:5198:    const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/missions/Missions.cpp:5241:    const RemotePlayer* host = g_watchFollowed ? Players::Instance().Get(Net().HostId()) : nullptr;
+src/client/features/story/missions/Missions.cpp:5263:    const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/features/story/missions/Missions.cpp:5357:    // a cutscene file is the cutscene's own (it holds the partner in its scene). Not a pilot or a swimmer: they fell or sank.
+src/client/features/story/missions/Missions.cpp:5737:    RemotePlayer* owner = SideJoined() ? Players::Instance().Get(g_side.owner) : nullptr;
+src/client/features/story/missions/Missions.cpp:5787:    if (stadium && ride == Players::Ride::None && owner->mode == RemotePlayer::Mode::OnFoot) return;
+src/client/features/story/missions/Missions.cpp:6350:        // the host's world goes (a game loaded, a restart): its cutscene and mission end for the partners too, who
+src/client/features/story/missions/Missions.cpp:6582:        // not in a cutscene of the host's own (it goes to nobody): the partners' copies stood frozen in it here while
+src/client/features/story/missions/Missions.cpp:6585:        if (cs && !g_cutsceneOwn && scene::CurrentSpot(spot)) {  // the partner joins the scene (and its game takes the same spot)
+src/client/features/story/pool/Pool.cpp:127:    const RemotePlayer* rp = Players::Instance().Get(g_own.with);
+src/client/features/story/pool/Pool.cpp:142:    const RemotePlayer* rp = g_own.cue >= 0 && g_own.with != 0xFF ? Players::Instance().Get(g_own.with) : nullptr;
+src/client/features/story/pool/Pool.cpp:557:        if (const RemotePlayer* owner = Players::Instance().Get(g_join.from)) Players::Instance().GoTo(*owner, g_join.at, true);
+src/client/features/story/pool/Pool.cpp:735:    const RemotePlayer* rp = Players::Instance().Get(g_join.from);
+src/client/features/pickups/Pickups.cpp:416:            const RemotePlayer* rp = Players::Instance().Get(from);
+src/client/app/patches/Patches.cpp:947:        if (RemotePlayer* rp = Players::Instance().FindByPed(p)) return Format("the copy of player %d", rp->id);
+src/client/app/patches/Patches.cpp:1269:    // registered in CWorld::Players[1] only while it is processed. CGameLogic::IsCoopGameGoingOn -> false
+src/client/app/core/Core.cpp:188:    // a recording takes the game's picture alone: the modules still run (the cutscene partner is placed from here)
+src/client/app/core/Core.cpp:259:    // A load or a new game while a cutscene is loaded (a partner's rejoin during the host's first mission, 10.11): the game
+src/client/coop.rc:10:CUTSCENE_WAYS RCDATA "features/story/cutscene-partner/cutscene_ways.txt"
+src/client/coop.rc:11:CUTSCENE_PLACES RCDATA "features/story/cutscene-partner/cutscenes.txt"
+src/client/entities/vehicle/Vehicles.cpp:504:        if (rp.hasState && rp.mode != RemotePlayer::Mode::OnFoot && rp.vehNetId == netId) return true;
+src/client/entities/vehicle/Vehicles.cpp:754:        if (const RemotePlayer* rp = Players::Instance().Get(from); rp && rp->hasState && (rp->state.pos - p).Length() < 100.0f)
+src/client/entities/vehicle/Vehicles.cpp:964:    RemotePlayer* rp = v->Driver() ? Players::Instance().FindByPed(v->Driver()) : nullptr;
+src/client/entities/vehicle/Vehicles.cpp:1446:        if (rp.hasState && NowMs() - rp.stateRecvMs < 3000 && rp.mode != RemotePlayer::Mode::OnFoot && rp.vehNetId == nv.netId) return false;
+src/client/entities/ped/Peds.cpp:141:        if (RemotePlayer* rp = Players::Instance().Get(id); rp && rp->ped && rp->ped->ModelIndex() == model) {
+src/client/entities/ped/Peds.cpp:297:    if (RemotePlayer* rp = Players::Instance().FindByPed(ped); rp && rp->animHeld) return;
+src/client/entities/ped/Peds.cpp:528:            } else if (RemotePlayer* rp = Players::Instance().FindByPed(tped)) {
+src/client/entities/ped/Peds.cpp:943:    const RemotePlayer* rp = Players::Instance().Get(to);
+src/client/entities/ped/Peds.cpp:1307:            if (const RemotePlayer* rp = Players::Instance().Get((uint8_t)st.aimId); rp && st.aimId != Net().MyId()) p = rp->ped;
+src/client/entities/player/Players.h:18:struct RemotePlayer {
+src/client/entities/player/Players.h:95:    RemotePlayer* FindByPed(game::CPed* ped);
+src/client/entities/player/Players.h:96:    RemotePlayer* Get(uint8_t id);
+src/client/entities/player/Players.h:99:    const std::map<uint8_t, RemotePlayer>& All() const { return m_remote; }
+src/client/entities/player/Players.h:126:    void GoTo(const RemotePlayer& by, const game::CVector& spot, bool onFoot = false);
+src/client/entities/player/Players.h:129:    bool TeleportAllowed(const RemotePlayer& other, bool bring);
+src/client/entities/player/Players.h:130:    void GoToPlayer(const RemotePlayer& other);
+src/client/entities/player/Players.h:141:    Ride RideWith(const RemotePlayer& leader, bool asSeat);
+src/client/entities/player/Players.h:142:    // that player's copy takes a script person's place and animation (RemotePlayer::avatar); -1 gives it back its own
+src/client/entities/player/Players.h:172:    void SpawnRemote(RemotePlayer& rp);
+src/client/entities/player/Players.h:173:    void DestroyRemote(RemotePlayer& rp);
+src/client/entities/player/Players.h:174:    void ApplyState(RemotePlayer& rp);
+src/client/entities/player/Players.h:175:    void ApplyVehicleSeat(RemotePlayer& rp);
+src/client/entities/player/Players.h:176:    void DrawNameTag(RemotePlayer& rp);
+src/client/entities/player/Players.h:177:    void KeepApart(RemotePlayer& rp);
+src/client/entities/player/Players.h:178:    void KeepWalkSet(RemotePlayer& rp);
+src/client/entities/player/Players.h:179:    void RideTrain(RemotePlayer& rp);
+src/client/entities/player/Players.h:180:    bool TagAnchor(RemotePlayer& rp, float& sx, float& sy, float& alpha);
+src/client/entities/player/Players.h:182:    RemotePlayer& Touch(uint8_t from);
+src/client/entities/player/Players.h:184:    std::map<uint8_t, RemotePlayer> m_remote;
+src/client/entities/player/Players.h:251:game::CVehicle* RemoteToy(const RemotePlayer& rp);
+src/client/entities/player/Players.h:253:game::CRGBA MarkRgba(const RemotePlayer& rp);
+src/client/entities/player/Players.cpp:47:// A CPlayerPed keeps its data in its slot's CPlayerInfo (the constructor takes CWorld::Players[n].m_PlayerData), and every
+src/client/entities/player/Players.cpp:52:alignas(8) uint8_t g_copyData[proto::kMaxPlayers][kPlayerDataSize];
+src/client/entities/player/Players.cpp:101:    float myHealth;  // an ambulance it gets into heals "the player" (CVehicle::SetDriver's freebies: Players[0])
+src/client/entities/player/Players.cpp:162:void ApplyRemote(RemotePlayer& rp) {
+src/client/entities/player/Players.cpp:203:        bool feet = rp.mode == RemotePlayer::Mode::OnFoot && mind && !CallMethod<0x601070, void*>(mind) &&
+src/client/entities/player/Players.cpp:214:    if ((rp.state.flags & OnFootState::F_TASK_WALK) && !rp.animHeld && rp.mode == RemotePlayer::Mode::OnFoot && !EnteringCar(rp.ped)) {
+src/client/entities/player/Players.cpp:241:void LeaveRemote(RemotePlayer& rp, const LocalContext& saved) {
+src/client/entities/player/Players.cpp:258:    const RemotePlayer* rp = Players::Instance().FindByPed(ped);
+src/client/entities/player/Players.cpp:294:    const RemotePlayer* rp = v && v->Driver() && v->Driver() != me ? Players::Instance().FindByPed(v->Driver()) : nullptr;
+src/client/entities/player/Players.cpp:350:    const RemotePlayer* rp = Players::Instance().FindByPed(ped);
+src/client/entities/player/Players.cpp:376:    const RemotePlayer* copy = ours ? nullptr : Players::Instance().FindByPed(ped);
+src/client/entities/player/Players.cpp:555:bool ByTheHost(const RemotePlayer& host, const CVector& died, CVector& at, float& heading) {
+src/client/entities/player/Players.cpp:557:    if (host.mode == RemotePlayer::Mode::OnFoot) {
+src/client/entities/player/Players.cpp:588:        if (const RemotePlayer* host = Players::Instance().Get(Net().HostId()); host && host->ped && host->hasState && host->state.area == 0)
+src/client/entities/player/Players.cpp:591:                LOGI("Respawn by the host%s: its mission goes on", host->mode == RemotePlayer::Mode::OnFoot ? "" : ", beside its vehicle");
+src/client/entities/player/Players.cpp:687:    RemotePlayer* rp = g_inRemoteContext ? nullptr : Players::Instance().FindByPed(self);
+src/client/entities/player/Players.cpp:702:    if (rp->mode == RemotePlayer::Mode::OnFoot && rp->hasState && !rp->animHeld && !self->InVehicle() &&
+src/client/entities/player/Players.cpp:719:    RemotePlayer* rp = g_inRemoteContext || !(Field<uint8_t>(task, 0x0D) & 3) ? nullptr : Players::Instance().FindByPed(ped);
+src/client/entities/player/Players.cpp:867:CRGBA MarkRgba(const RemotePlayer& rp) { return MarkRgba(rp.markColour); }
+src/client/entities/player/Players.cpp:873:    const RemotePlayer* rp = id == Net().MyId() ? nullptr : Players::Instance().Get(id);
+src/client/entities/player/Players.cpp:1221:        if (rp.hasState && NowMs() - rp.stateRecvMs < 3000 && rp.mode == RemotePlayer::Mode::Passenger && rp.vehNetId == nv->netId &&
+src/client/entities/player/Players.cpp:1234:    if (const RemotePlayer* rp = Players::Instance().Get(leaving); rp && rp->hasState) at = {true, rp->state.pos, rp->state.area};
+src/client/entities/player/Players.cpp:1309:CVehicle* RemoteToy(const RemotePlayer& rp) {
+src/client/entities/player/Players.cpp:1397:        RemotePlayer& rp = Instance().Touch(from);
+src/client/entities/player/Players.cpp:1407:        RemotePlayer* rp = Instance().Get(from);
+src/client/entities/player/Players.cpp:1423:    RemotePlayer* rp = Net().Online() ? FindByPed(ped) : nullptr;
+src/client/entities/player/Players.cpp:1468:    if (RemotePlayer* rp = Get(from)) rp->exitTaskMs = NowMs();  // no step-off on top of it (ApplyState)
+src/client/entities/player/Players.cpp:1472:RemotePlayer* Players::FindByPed(CPed* ped) {
+src/client/entities/player/Players.cpp:1479:RemotePlayer* Players::Get(uint8_t id) {
+src/client/entities/player/Players.cpp:1624:void Players::SpawnRemote(RemotePlayer& rp) {
+src/client/entities/player/Players.cpp:1627:    if (slot->ped || rp.id >= proto::kMaxPlayers) return;  // slot busy (should not happen)
+src/client/entities/player/Players.cpp:1643:    memcpy(SlotData(), g_copyData[rp.id], kPlayerDataSize);
+src/client/entities/player/Players.cpp:1656:    // registered in CWorld::Players[1] only while processed (see HookPlayerProcessControl)
+src/client/entities/player/Players.cpp:1658:    memcpy(g_copyData[rp.id], SlotData(), kPlayerDataSize);
+src/client/entities/player/Players.cpp:1659:    ped->PlayerData() = g_copyData[rp.id];
+src/client/entities/player/Players.cpp:1688:void Players::DestroyRemote(RemotePlayer& rp) {
+src/client/entities/player/Players.cpp:1721:    RemotePlayer& rp = Touch(from);
+src/client/entities/player/Players.cpp:1732:    rp.mode = RemotePlayer::Mode::OnFoot;
+src/client/entities/player/Players.cpp:1735:RemotePlayer& Players::Touch(uint8_t from) {
+src/client/entities/player/Players.cpp:1736:    RemotePlayer& rp = m_remote[from];
+src/client/entities/player/Players.cpp:1752:    RemotePlayer& rp = Touch(from);
+src/client/entities/player/Players.cpp:1763:    rp.mode = RemotePlayer::Mode::Driver;
+src/client/entities/player/Players.cpp:1779:    RemotePlayer& rp = Touch(from);
+src/client/entities/player/Players.cpp:1789:    rp.mode = RemotePlayer::Mode::Passenger;
+src/client/entities/player/Players.cpp:1794:static void StartEnter(RemotePlayer& rp, NetVehicle& nv, int8_t seat) {
+src/client/entities/player/Players.cpp:1806:    RemotePlayer* rp = Get(from);
+src/client/entities/player/Players.cpp:1816:    if (!CarGoneOn(nv->veh, rp->ped, rp->mode == RemotePlayer::Mode::OnFoot ? kOwnerWalksUpSpeed : 3.0f)) StartEnter(*rp, *nv, seat);
+src/client/entities/player/Players.cpp:1824:    RemotePlayer* rp = Get(from);
+src/client/entities/player/Players.cpp:1893:    const RemotePlayer* by = Get(from);
+src/client/entities/player/Players.cpp:1908:    if (const RemotePlayer* rp = by) UseStreetDoor(area, pos, rp->streetPos.x != 0.0f ? rp->streetPos : was);
+src/client/entities/player/Players.cpp:1913:// The copy in a script person's place (RemotePlayer::avatar): where that one stands and faces, and the animation it
+src/client/entities/player/Players.cpp:1915:bool FollowAvatar(RemotePlayer& rp) {
+src/client/entities/player/Players.cpp:1966:void NoteRideAnims(RemotePlayer& rp) {
+src/client/entities/player/Players.cpp:2041:void Players::ApplyState(RemotePlayer& rp) {
+src/client/entities/player/Players.cpp:2056:    if (rp.mode != RemotePlayer::Mode::OnFoot && !ped->InVehicle()) rp.padNew = CControllerState{};
+src/client/entities/player/Players.cpp:2063:                !CarGoneOn(nv->veh, ped, rp.mode == RemotePlayer::Mode::OnFoot ? kOwnerWalksUpSpeed : 3.0f))
+src/client/entities/player/Players.cpp:2116:    if ((st.flags2 & OnFootState::F2_DOOR) && rp.mode == RemotePlayer::Mode::OnFoot) {
+src/client/entities/player/Players.cpp:2130:    if (duck == ped->IsDucking() || rp.mode != RemotePlayer::Mode::OnFoot) {
+src/client/entities/player/Players.cpp:2157:    if (jetpack != HasJetpack(ped) && rp.mode == RemotePlayer::Mode::OnFoot && NowMs() - rp.jetpackMs > 1000 &&
+src/client/entities/player/Players.cpp:2205:    if (rp.mode != RemotePlayer::Mode::OnFoot) {
+src/client/entities/player/Players.cpp:2210:        if (CVehicle* v = rp.mode == RemotePlayer::Mode::Driver && ped->InVehicle() ? ped->Vehicle() : nullptr;
+src/client/entities/player/Players.cpp:2323:void Players::RideTrain(RemotePlayer& rp) {
+src/client/entities/player/Players.cpp:2341:void Players::ApplyVehicleSeat(RemotePlayer& rp) {
+src/client/entities/player/Players.cpp:2693:void Players::KeepWalkSet(RemotePlayer& rp) {
+src/client/entities/player/Players.cpp:2706:void Players::KeepApart(RemotePlayer& rp) {
+src/client/entities/player/Players.cpp:2713:    // second of it, until they part (a cutscene shows the partner its own way, ScenePartner).
+src/client/entities/player/Players.cpp:2806:        const RemotePlayer* rp = FindByPed(driver);
+src/client/entities/player/Players.cpp:2818:        if (rp.hasState && NowMs() - rp.stateRecvMs < 1500 && rp.mode == RemotePlayer::Mode::Driver && rp.vehNetId == nv->netId)
+src/client/entities/player/Players.cpp:2839:    const RemotePlayer* rp = Get(from);
+src/client/entities/player/Players.cpp:2841:        rp->mode != RemotePlayer::Mode::Passenger || rp->vehNetId != netId)
+src/client/entities/player/Players.cpp:2968:    RemotePlayer* host = Get(Net().HostId());
+src/client/entities/player/Players.cpp:3066:    const RemotePlayer* first = nullptr;
+src/client/entities/player/Players.cpp:3069:    NetVehicle* nv = first && first->mode == RemotePlayer::Mode::Driver ? Vehicles::Instance().Find(first->vehNetId) : nullptr;
+src/client/entities/player/Players.cpp:3095:bool Players::TagAnchor(RemotePlayer& rp, float& sx, float& sy, float& alpha) {
+src/client/entities/player/Players.cpp:3133:static float FullHealth(const RemotePlayer& rp) {
+src/client/entities/player/Players.cpp:3139:void Players::DrawNameTag(RemotePlayer& rp) {
+src/client/entities/player/Players.cpp:3202:bool Players::TeleportAllowed(const RemotePlayer& other, bool bring) {
+src/client/entities/player/Players.cpp:3238:void Players::GoToPlayer(const RemotePlayer& other) {
+src/client/entities/player/Players.cpp:3272:void Players::GoTo(const RemotePlayer& by, const CVector& place, bool onFoot) {
+src/client/entities/player/Players.cpp:3331:    RemotePlayer* rp = Get(id);
+src/client/entities/player/Players.cpp:3346:Players::Ride Players::RideWith(const RemotePlayer& leader, bool asSeat) {
+src/client/entities/player/Players.cpp:3349:    if (!lv) return leader.mode == RemotePlayer::Mode::OnFoot ? Ride::None : Ride::Later;  // its copy not seated here yet
+src/client/entities/session/Flow.cpp:430:    ini.SetInt("connect", "max_players", cfg.maxPlayers);
+src/client/entities/skin/SceneVoice.h:10:// cutscene, the host in the host's on a partner's screen). 0: he is CJ, and CSPLAY stays
+src/client/entities/skin/SceneVoice.cpp:205:    // MODEL_CSPLAY plays the story's CJ: in the host's cutscene on a partner's screen that is the host, whose copy here
+src/client/entities/skin/SceneVoice.cpp:210:        const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/client/entities/skin/StoryVoice.cpp:148:        const RemotePlayer* host = Players::Instance().Get(Net().HostId());
+src/common/api/protocol/Protocol.h:16:constexpr int kMaxPlayers = 4;  // the host chooses 2 to 4 creating the game (the copies take turns in CWorld::Players[1])
+src/launcher/pages/host/HostPage.cpp:36:        int players = std::clamp(coopcfg::GetInt("connect", "max_players", 2), 2, 4);
+src/launcher/pages/host/HostPage.cpp:63:        if (int c = ui.Row(labels[1], values[1], x, top + h, w)) coopcfg::SetInt("connect", "max_players", (players - 2 + (c == -1 ? 2 : 1)) % 3 + 2);
+src/server/app/entry/main.cpp:46:        "max_players = 2\r\n"
+src/server/app/entry/main.cpp:150:    cfg.maxPlayers = ini.GetInt("server", "max_players", 2);
+src/server/app/server/Server.cpp:25:    if (m_cfg.maxPlayers > kMaxPlayers) {
+src/server/app/server/Server.cpp:26:        LOGW("В max_players указано %d, но игра поддерживает только %d игроков. Мест будет %d.", m_cfg.maxPlayers, kMaxPlayers,
+src/server/app/server/Server.cpp:27:             kMaxPlayers);
+src/server/app/server/Server.cpp:28:        m_cfg.maxPlayers = kMaxPlayers;
+src/server/app/server/Server.cpp:444:    if (p.id < kMaxPlayers) return Join(p, h, name);
+src/server/app/server/Server.cpp:446:    for (int i = 0; i < kMaxPlayers; ++i) {
+src/server/app/server/Server.cpp:454:        p.id = (uint8_t)kMaxPlayers;
+src/server/app/server/Server.cpp:985:    if (id < 0 || id >= kMaxPlayers || !m_players[id].used) return nullptr;
+src/server/app/server/Server.h:133:    std::array<Player, proto::kMaxPlayers + 1> m_players{};
+
+=== RESUMO DO PR #32 ===
+Все удалённые игроки делят одну ячейку CWorld::Players[1], а с ней CPlayerPedData: выбранное
+---
+diff --git a/README.en.md b/README.en.md
+--- a/README.en.md
++++ b/README.en.md
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
++Все удалённые игроки создаются в одной ячейке `CWorld::Players[1]`, а игрок-пед хранит данные игрока в своей ячейке
++(`CPlayerPed::m_pPlayerData = &CWorld::Players[slot].m_PlayerData`, `CPlayerPedData`, 0xAC байт). С двумя и больше
++(`[connect] max_players`). Сервер, который запускает игра, получает его ключом `--max`. С семью игроками и больше
++окно предупреждает о рассинхронах и нагрузке: так никто не играл. Предел протокола — 8 (`kMaxPlayers`); сетевые
+diff --git a/src/client/entities/player/Players.cpp b/src/client/entities/player/Players.cpp
+--- a/src/client/entities/player/Players.cpp
++++ b/src/client/entities/player/Players.cpp
++// (CPlayerPed::m_pPlayerData = &CWorld::Players[slot].m_PlayerData): with two or more remote players they all shared
+     // registered in CWorld::Players[1] only while processed (see HookPlayerProcessControl)
+diff --git a/src/client/entities/player/Players.h b/src/client/entities/player/Players.h
+--- a/src/client/entities/player/Players.h
++++ b/src/client/entities/player/Players.h
+diff --git a/src/client/entities/session/Flow.cpp b/src/client/entities/session/Flow.cpp
+--- a/src/client/entities/session/Flow.cpp
++++ b/src/client/entities/session/Flow.cpp
++    ini.SetInt("connect", "max_players", cfg.maxPlayers);
+diff --git a/src/client/pages/connect-menu/ConnectMenu.cpp b/src/client/pages/connect-menu/ConnectMenu.cpp
+--- a/src/client/pages/connect-menu/ConnectMenu.cpp
++++ b/src/client/pages/connect-menu/ConnectMenu.cpp
++            if (d) Cfg().maxPlayers = std::clamp(Cfg().maxPlayers + d, 2, proto::kMaxPlayers);
+diff --git a/src/client/shared/config/Config.cpp b/src/client/shared/config/Config.cpp
+--- a/src/client/shared/config/Config.cpp
++++ b/src/client/shared/config/Config.cpp
++    maxPlayers = std::clamp(ini.GetInt("connect", "max_players", maxPlayers), 2, proto::kMaxPlayers);
+diff --git a/src/client/shared/config/Config.h b/src/client/shared/config/Config.h
+--- a/src/client/shared/config/Config.h
++++ b/src/client/shared/config/Config.h
+diff --git a/src/common/api/protocol/Protocol.h b/src/common/api/protocol/Protocol.h
+--- a/src/common/api/protocol/Protocol.h
++++ b/src/common/api/protocol/Protocol.h
+-constexpr int kMaxPlayers = 4;  // hard protocol limit (the game client supports 2 at the moment)
+-// what the game client supports: the other player's character takes the game's second player slot (CWorld::Players[1]),
++constexpr int kMaxPlayers = 8;  // hard limit of a session, the host included (the 4-bit owner part of net ids allows 15)
+diff --git a/src/server/app/entry/main.cpp b/src/server/app/entry/main.cpp
+--- a/src/server/app/entry/main.cpp
++++ b/src/server/app/entry/main.cpp
+-        "max_players = 2\r\n"
++        "max_players = 4\r\n"
+-    cfg.maxPlayers = ini.GetInt("server", "max_players", 2);
++    cfg.maxPlayers = ini.GetInt("server", "max_players", cfg.maxPlayers);
+diff --git a/src/server/app/server/Server.cpp b/src/server/app/server/Server.cpp
+--- a/src/server/app/server/Server.cpp
++++ b/src/server/app/server/Server.cpp
+-        LOGW("В max_players указано %d, но игра поддерживает только %d игроков. Мест будет %d.", m_cfg.maxPlayers, kGamePlayers,
++    if (m_cfg.maxPlayers > kMaxPlayers) {
++        LOGW("В max_players указано %d, но игра поддерживает только %d игроков. Мест будет %d.", m_cfg.maxPlayers, kMaxPlayers,
++             kMaxPlayers);
++        m_cfg.maxPlayers = kMaxPlayers;
+diff --git a/src/server/app/server/Server.h b/src/server/app/server/Server.h
+--- a/src/server/app/server/Server.h
++++ b/src/server/app/server/Server.h
++    int maxPlayers = 4;  // the host included, up to proto::kMaxPlayers

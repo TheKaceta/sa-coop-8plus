@@ -1,0 +1,497 @@
+=== PC Aboard.cpp (verificacao cruzada) ===
+180-// and boardseats.py read the seats, boatseats.py puts the game's skeleton on each in its pose (fam1.dff under the first key
+181-// of CAR_sitp or SEAT_idle) and makes these rows. By rank (PlaceRank, up to three aboard): beside a driver who sits (the
+182-// front seat's dummy mirrored: a boat's driver sits right at it), on the rear seat, the benches along the sides and the
+183-// transom, the tubes of the Dinghy and the Coastguard. The root is the point tied on: the pose takes the pelvis off it
+184-// (SEAT_idle 0.53 m down and back), its feet on the floor or a few centimetres over it. The Tropic's driver sits in its
+185-// closed wheelhouse up top: its players sit on the bench of its open deck aft. In the gun's view he stands up at `rise`,
+186-// a metre over the floor before his seat.
+187-struct BoatSeat {
+188-    CVector at;    // the root seated
+189-    uint8_t side;  // the turret's direction the seat faces
+190-    uint8_t pose;  // 1 CAR_sitp, 2 SEAT_idle
+191-    CVector rise;
+192-};
+193-struct BoatSeats {
+194-    int model;
+195:    BoatSeat seat[3];
+196-};
+197-const BoatSeats kBoats[] = {
+198-    {430, {{{-0.47f, -1.97f, 1.07f}, 3, 2, {-0.45f, -2.00f, 1.00f}}, {{0.44f, -2.03f, 1.07f}, 1, 2, {0.42f, -2.00f, 1.00f}},
+199-           {{-0.08f, -2.82f, 1.07f}, 0, 2, {-0.05f, -2.70f, 1.00f}}}},  // Predator: the benches aft, along the sides and the transom
+200-    {446, {{{-0.69f, 0.27f, 1.08f}, 0, 1, {-0.94f, -0.24f, 1.68f}}, {{-0.45f, -1.03f, 1.02f}, 0, 1, {-0.45f, -0.45f, 1.68f}},
+201-           {{0.45f, -1.03f, 1.02f}, 0, 1, {0.45f, -0.45f, 1.68f}}}},  // Squalo: beside the driver, the rear seat
+202-    {452, {{{-0.50f, 3.00f, 0.83f}, 0, 1, {-0.06f, 2.94f, 1.34f}}, {{-0.53f, 1.03f, 1.34f}, 0, 2, {-0.50f, 1.20f, 1.34f}},
+203-           {{0.47f, 1.03f, 1.34f}, 0, 2, {0.50f, 1.20f, 1.34f}}}},  // Speeder: beside the driver, the rear seats
+204-    {453, {{{-0.79f, -2.52f, 1.07f}, 3, 2, {-0.75f, -2.20f, 1.10f}}, {{0.79f, -2.58f, 1.07f}, 1, 2, {0.75f, -2.20f, 1.10f}},
+205-           {{0.03f, -0.95f, 1.01f}, 2, 2, {0.00f, -1.30f, 1.10f}}}},  // Reefer: the benches aft (crates behind), the wheelhouse's sill
+206-    {454, {{{-1.11f, -2.57f, 1.18f}, 3, 2, {-1.05f, -2.60f, 1.18f}}, {{-1.11f, -3.42f, 1.18f}, 3, 2, {-1.05f, -3.45f, 1.18f}},
+207-           {{-1.11f, -4.27f, 1.18f}, 3, 2, {-1.05f, -4.30f, 1.18f}}}},  // Tropic: the bench of the open deck aft
+208-    {472, {{{-0.51f, -0.97f, 1.02f}, 3, 2, {-0.40f, -1.00f, 0.98f}}, {{0.51f, -1.03f, 1.02f}, 1, 2, {0.40f, -1.00f, 0.98f}},
+209-           {{-0.51f, -1.97f, 1.02f}, 3, 2, {-0.40f, -2.00f, 0.98f}}}},  // Coastguard: its tubes
+210-    {473, {{{-0.43f, -0.07f, 0.94f}, 0, 2, {-0.40f, 0.00f, 0.96f}}, {{0.37f, -0.07f, 0.94f}, 0, 2, {0.40f, 0.00f, 0.96f}},
+--
+233-Place AircraftPlace(CVehicle* v, int rank) {
+234-    CVector beside = BesideDriver(v);  // the front seat's dummy: the passenger's
+235-    if (std::fabs(beside.x) < 0.3f) return {{beside.x, beside.y - 0.9f * (float)rank, beside.z}, 0, 0, true, {}};
+236-    if (rank == 0 && !v->Passengers()[0]) return {beside, 1, 0, false, beside};
+237-    float x = rank == 1 ? -beside.x : rank == 2 ? beside.x : 0.0f;
+238-    float back = rank == 0 ? 1.8f : 0.9f;
+239-    return {{x, beside.y - back, beside.z}, 0, 0, true, {}};
+240-}
+241-
+242-// ours by PlaceRank (the host aboard a partner's vehicle takes that partner's rank): three or four players, up to three aboard
+243-Place PlaceOn(CVehicle* v) {
+244-    const RemotePlayer* driver = v->Driver() ? Players::Instance().FindByPed(v->Driver()) : nullptr;
+245-    int rank = std::clamp(PlaceRank(Net().MyId(), driver ? driver->id : 0xFF), 0, 2);
+246-    if (Aircraft(v)) return AircraftPlace(v, rank);
+247-    for (const BoatSeats& b : kBoats)
+248:        if (b.model == v->ModelIndex()) return {b.seat[rank].at, b.seat[rank].pose, b.seat[rank].side, false, b.seat[rank].rise};
+249-    return {SpotOn(v)};
+250-}
+251-
+252-// Seated, or standing up to shoot in the gun's view: CPed::m_vecTurretOffset (0x76C), the turret's direction (0x778) and
+253-// m_fTurretAngleB (0x77C, radians), which CPed::PositionAttachedPed reads each frame, so the attachment stays (a new one
+254-// would give the gun anew and reset the camera); seated he faces the seat's way. The other games hear the place again
+255-// (Missions moves the copy).
+256-void Seat(CPlayerPed* me, int vehicle, bool sit) {
+257-    g_ride.seated = sit;
+258-    g_ride.at = sit ? g_ride.sit : g_ride.rise;
+259-    uint8_t side = sit ? g_ride.side : 0;
+260-    Field<CVector>(me, 0x76C) = g_ride.at;
+261-    Field<uint16_t>(me, 0x778) = side;
+262-    Field<float>(me, 0x77C) = sit ? 0.0f : 6.2831853f;
+263-    ShareAboard(true, vehicle, g_ride.at.x, g_ride.at.y, g_ride.at.z, side, sit ? 0.0f : 360.0f, g_ride.weapon, g_ride.hidden,
+
+=== Android Aboard.cpp (225-340) ===
+   225	
+   226	// our place among those aboard (the PC's PlaceRank): the partners by their numbers, the host in the driver's place
+   227	int PartnerRank(uint8_t id) {
+   228	    auto& s = net::Net();
+   229	    if (id == s.HostId()) return -1;
+   230	    int rank = 0;
+   231	    for (auto& [other, peer] : s.Peers()) rank += other != s.HostId() && other < id;
+   232	    return rank;
+   233	}
+   234	int PlaceRank(void* v) {
+   235	    uint8_t me = net::Net().MyId();
+   236	    void* driver = Field<void*>(v, kDriver);
+   237	    int leader = driver ? players::CopyOf(driver) : -1;
+   238	    int rank = PartnerRank(me);
+   239	    if (rank < 0 && leader >= 0 && leader != me) rank = PartnerRank((uint8_t)leader);
+   240	    return std::clamp(rank, 0, 2);
+   241	}
+   242	
+   243	// A boat of a model kBoats has no row of: beside its driver, a little before or behind by rank, on the deck there (a line
+   244	// down from above hits the boat, the root a metre over its feet)
+   245	CVector SpotOn(void* v, int rank) {
+   246	    CVector seat = DriverSeat(v), o = BesideDriver(v);
+   247	    if (rank > 0) o.y += rank == 1 ? -0.8f : 0.8f;
+   248	    uint8_t* m = Mat(v);
+   249	    void* col = m && GetColModel ? GetColModel(v) : nullptr;
+   250	    if (!col || !LineOfSight) return o;
+   251	    o.y -= 0.6f;
+   252	    o.z = seat.z + 0.8f;
+   253	    const CVector& right = *(CVector*)m, &forward = *(CVector*)(m + 0x10), &up = *(CVector*)(m + 0x20);
+   254	    CVector at = Add(Add(PosOf(v), right, o.x), forward, o.y);
+   255	    CVector from = Add(at, up, Field<float>(col, 0x14) + 1.0f), to = Add(at, up, Field<float>(col, 0x08));  // CColModel: max z, min z
+   256	    alignas(16) uint8_t cp[0x60] = {};  // CColPoint: its point first
+   257	    void* hit = nullptr;
+   258	    if (LineOfSight(from, to, cp, &hit, false, true, false, false, false, false, false, false) && hit == v) {  // the vehicles alone
+   259	        CVector p = *(const CVector*)cp, c = PosOf(v);
+   260	        o.z = (p.x - c.x) * up.x + (p.y - c.y) * up.y + (p.z - c.z) * up.z + 1.0f;
+   261	    }
+   262	    return o;
+   263	}
+   264	
+   265	// The boats' seats off their models (the PC's kBoats, E:\GTA COOP Tests\scripts\analysis\aboard): by rank, the root
+   266	// seated, the turret's direction the seat faces, the pose (1 CAR_sitp, 2 SEAT_idle), where he stands up to shoot
+   267	struct BoatSeat {
+   268	    CVector at;
+   269	    uint8_t side, pose;
+   270	    CVector rise;
+   271	};
+   272	struct BoatSeats {
+   273	    int model;
+   274	    BoatSeat seat[3];
+   275	};
+   276	const BoatSeats kBoats[] = {
+   277	    {430, {{{-0.47f, -1.97f, 1.07f}, 3, 2, {-0.45f, -2.00f, 1.00f}}, {{0.44f, -2.03f, 1.07f}, 1, 2, {0.42f, -2.00f, 1.00f}},
+   278	           {{-0.08f, -2.82f, 1.07f}, 0, 2, {-0.05f, -2.70f, 1.00f}}}},  // Predator
+   279	    {446, {{{-0.69f, 0.27f, 1.08f}, 0, 1, {-0.94f, -0.24f, 1.68f}}, {{-0.45f, -1.03f, 1.02f}, 0, 1, {-0.45f, -0.45f, 1.68f}},
+   280	           {{0.45f, -1.03f, 1.02f}, 0, 1, {0.45f, -0.45f, 1.68f}}}},  // Squalo
+   281	    {452, {{{-0.50f, 3.00f, 0.83f}, 0, 1, {-0.06f, 2.94f, 1.34f}}, {{-0.53f, 1.03f, 1.34f}, 0, 2, {-0.50f, 1.20f, 1.34f}},
+   282	           {{0.47f, 1.03f, 1.34f}, 0, 2, {0.50f, 1.20f, 1.34f}}}},  // Speeder
+   283	    {453, {{{-0.79f, -2.52f, 1.07f}, 3, 2, {-0.75f, -2.20f, 1.10f}}, {{0.79f, -2.58f, 1.07f}, 1, 2, {0.75f, -2.20f, 1.10f}},
+   284	           {{0.03f, -0.95f, 1.01f}, 2, 2, {0.00f, -1.30f, 1.10f}}}},  // Reefer
+   285	    {454, {{{-1.11f, -2.57f, 1.18f}, 3, 2, {-1.05f, -2.60f, 1.18f}}, {{-1.11f, -3.42f, 1.18f}, 3, 2, {-1.05f, -3.45f, 1.18f}},
+   286	           {{-1.11f, -4.27f, 1.18f}, 3, 2, {-1.05f, -4.30f, 1.18f}}}},  // Tropic
+   287	    {472, {{{-0.51f, -0.97f, 1.02f}, 3, 2, {-0.40f, -1.00f, 0.98f}}, {{0.51f, -1.03f, 1.02f}, 1, 2, {0.40f, -1.00f, 0.98f}},
+   288	           {{-0.51f, -1.97f, 1.02f}, 3, 2, {-0.40f, -2.00f, 0.98f}}}},  // Coastguard
+   289	    {473, {{{-0.43f, -0.07f, 0.94f}, 0, 2, {-0.40f, 0.00f, 0.96f}}, {{0.37f, -0.07f, 0.94f}, 0, 2, {0.40f, 0.00f, 0.96f}},
+   290	           {{0.44f, 0.17f, 1.12f}, 1, 2, {0.45f, 0.20f, 0.96f}}}},  // Dinghy
+   291	    {484, {{{-0.83f, -2.97f, 1.81f}, 3, 2, {-0.75f, -3.00f, 1.71f}}, {{0.83f, -3.03f, 1.81f}, 1, 2, {0.75f, -3.00f, 1.71f}},
+   292	           {{-0.83f, -3.87f, 1.81f}, 3, 2, {-0.75f, -3.90f, 1.71f}}}},  // Marquis
+   293	    {493, {{{0.67f, 0.62f, 0.91f}, 0, 1, {0.47f, 0.09f, 1.47f}}, {{-0.45f, -0.73f, 0.81f}, 0, 1, {-0.45f, -0.20f, 1.47f}},
+   294	           {{0.45f, -0.73f, 0.81f}, 0, 1, {0.45f, -0.20f, 1.47f}}}},  // Jetmax
+   295	    {595, {{{-0.48f, 0.92f, -0.00f}, 0, 1, {-0.48f, 0.20f, 0.58f}}, {{-0.53f, -2.32f, 0.91f}, 0, 2, {-0.50f, -2.10f, 0.58f}},
+   296	           {{0.47f, -2.32f, 0.91f}, 0, 2, {0.50f, -2.10f, 0.58f}}}},  // Launch
+   297	};
+   298	
+   299	struct Place {
+   300	    CVector at{};
+   301	    uint8_t pose = 0, side = 0;
+   302	    bool hidden = false;
+   303	    CVector rise{};
+   304	};
+   305	// In an aircraft: the first in sight in the seat beside the pilot where the model has one and no player of the game's
+   306	// sits there, the second and third hidden behind the pilot's seat and that one; a fighter's one seat in the middle: all
+   307	// hidden behind it, a step apart
+   308	Place AircraftPlace(void* v, int rank) {
+   309	    CVector beside = BesideDriver(v);
+   310	    if (std::fabs(beside.x) < 0.3f) return {{beside.x, beside.y - 0.9f * (float)rank, beside.z}, 0, 0, true, {}};
+   311	    if (rank == 0 && !Field<void*>(v, kPassengers)) return {beside, 1, 0, false, beside};
+   312	    float x = rank == 1 ? -beside.x : rank == 2 ? beside.x : 0.0f, back = rank == 0 ? 1.8f : 0.9f;
+   313	    return {{x, beside.y - back, beside.z}, 0, 0, true, {}};
+   314	}
+   315	Place PlaceOn(void* v) {
+   316	    int rank = PlaceRank(v);
+   317	    if (Aircraft(v)) return AircraftPlace(v, rank);
+   318	    for (const BoatSeats& b : kBoats)
+   319	        if (b.model == Field<int16_t>(v, kModel)) return {b.seat[rank].at, b.seat[rank].pose, b.seat[rank].side, false, b.seat[rank].rise};
+   320	    return {SpotOn(v, rank)};
+   321	}
+   322	
+   323	// Seated, or standing up to shoot in the gun's view: the turret's offset, direction and range CPed::PositionAttachedPed
+   324	// reads each frame (the attachment stays: a new one would give the gun anew and reset the camera); seated he faces the
+   325	// seat's way. The others hear the place again.
+   326	void Seat(void* me, bool sit) {
+   327	    g_ride.seated = sit;
+   328	    g_ride.at = sit ? g_ride.sit : g_ride.rise;
+   329	    uint8_t side = sit ? g_ride.side : 0;
+   330	    Field<CVector>(me, kTurretOffset) = g_ride.at;
+   331	    Field<uint16_t>(me, kTurretSide) = side;
+   332	    Field<float>(me, kTurretRange) = sit ? 0.0f : 6.2831853f;
+   333	    Share(true, g_ride.car, g_ride.at, side, sit ? 0.0f : 360.0f, g_ride.weapon, g_ride.hidden, sit ? g_ride.pose : 0);
+   334	    LOGI("Aboard: %s", sit ? "seated" : "stands up by the seat");
+   335	}
+   336	void Unseen(void* me, bool unseen) {
+   337	    if (unseen == g_ride.unseen) return;
+   338	    g_ride.unseen = unseen;
+   339	    Cmd(0x0337).I(GetPedRef(me)).I(unseen ? 0 : 1).Run();  // SET_CHAR_VISIBLE
+   340	}
+
+=== Android HostScenes.cpp (350-410 e 835-915) ===
+   350	// ---- the second CJ: our player in the host's cutscene, along the scene's way (the PC's ScenePartner, POSE_WAY), each
+   351	// game by its own cutscene's clock. A scene with no way of ours: the host's spot for it (CS_SPOT), or none.
+   352	enum Pose : uint8_t { POSE_STAND, POSE_LEAN, POSE_SIT, POSE_STEP, POSE_HIDDEN, POSE_WALK, POSE_CAR, POSE_WAY };
+   353	struct WayKey {
+   354	    float t;
+   355	    CVector at;
+   356	    float heading;
+   357	    int mark;  // 1: put there, 2: no way known from there on
+   358	};
+   359	using Way = std::vector<WayKey>;
+   360	
+   361	const std::map<std::string, Way>& Ways() {
+   362	    static std::map<std::string, Way> ways;
+   363	    if (!ways.empty()) return ways;
+   364	    Way* cur = nullptr;
+   365	    for (size_t p = 0; p < kWaysCount; ++p) {
+   366	        const char* s = kWaysParts[p];
+   367	        while (*s) {
+   368	            const char* end = s;
+   369	            while (*end && *end != '\n') ++end;
+   370	            std::string line(s, end);
+   371	            s = *end ? end + 1 : end;
+   372	            if (line.empty()) continue;
+   373	            if (line.find(' ') == std::string::npos) {  // a scene's name, NAME#1 and NAME#2 the next partners'
+   374	                for (char& c : line) c = (char)toupper((unsigned char)c);
+   375	                cur = &ways[line];
+   376	                continue;
+   377	            }
+   378	            WayKey k{};
+   379	            char* q = (char*)line.c_str();
+   380	            k.t = strtof(q, &q), k.at.x = strtof(q, &q), k.at.y = strtof(q, &q), k.at.z = strtof(q, &q);
+   381	            k.heading = strtof(q, &q);
+   382	            k.mark = (int)strtol(q, &q, 10);
+   383	            if (cur) cur->push_back(k);
+   384	        }
+   385	    }
+   386	    LOGI("Cutscene ways: %zu", ways.size());
+   387	    return ways;
+   388	}
+   389	
+   390	int RankOf(uint8_t who) {  // a partner's place among the partners (the PC's PartnerRank): 0 the first
+   391	    auto& session = net::Net();
+   392	    int rank = 0;
+   393	    for (auto& [id, peer] : session.Peers()) rank += id != session.HostId() && id < who;
+   394	    return rank;
+   395	}
+   396	int Rank() { return RankOf(net::Net().MyId()); }
+   397	
+   398	// the way of that rank in the scene: its own (NAME#1, NAME#2), else the first one's a step to the side
+   399	const Way* WayFor(std::string name, int rank, CVector& aside) {
+   400	    for (char& c : name) c = (char)toupper((unsigned char)c);
+   401	    const auto& ways = Ways();
+   402	    aside = {};
+   403	    auto it = ways.find(rank ? name + "#" + std::to_string(rank) : name);
+   404	    if (it == ways.end() && rank) {
+   405	        it = ways.find(name);
+   406	        if (it != ways.end() && !it->second.empty()) {
+   407	            float h = it->second.front().heading, side = rank == 1 ? 0.9f : -0.9f;
+   408	            aside = {std::cos(h) * side, std::sin(h) * side, 0.0f};
+   409	        }
+   410	    }
+   835	        return;
+   836	    }
+   837	    void* v = vehicles::VehicleOf(g_followVeh);
+   838	    int handle = vehicles::HandleOf(g_followVeh);
+   839	    if (!v || handle < 0 || (Field<uint8_t>(v, 0x5A) >> 3) == 5) return;  // its copy comes with the next states near it
+   840	    std::vector<int> open;
+   841	    for (int seat = 0; seat < std::min<int>(Field<uint8_t>(v, kMaxPassengers), 8); ++seat)
+   842	        if (!players::SeatTaken(v, seat)) open.push_back(seat);
+   843	    if (open.empty()) {
+   844	        int type = Field<int32_t>(v, kSubclass);
+   845	        CVector at = PosOf(v);
+   846	        bool found = false;
+   847	        float ground = FindGroundZ ? FindGroundZ(at.x, at.y, at.z, &found, nullptr) : 0.0f;
+   848	        bool aloft = (type == TYPE_HELI || type == TYPE_PLANE) && (!found || at.z - ground > 6.0f);
+   849	        if (!aloft) {
+   850	            g_followVeh = 0;
+   851	        } else if (boardHostAircraft && boardHostAircraft(v)) {
+   852	            LOGI("Aboard the host's aircraft %04X where its mission put it: no seat in it", g_followVeh);
+   853	            g_followVeh = 0;
+   854	        }
+   855	        return;
+   856	    }
+   857	    int rank = std::max(players::PartnerRank(net::Net().MyId()), 0);
+   858	    int seat = open[std::min<size_t>((size_t)rank, open.size() - 1)];
+   859	    Cmd(0x0430).I(GetPedRef(me)).I(handle).I(seat).Run();  // WARP_CHAR_INTO_CAR_AS_PASSENGER
+   860	    LOGI("Seated in the host's vehicle %04X where its mission put it (seat %d)", g_followVeh, seat);
+   861	    g_followVeh = 0;
+   862	}
+   863	
+   864	void Follow(Reader& r, int32_t area) {
+   865	    Vec3 to = r.Vec(), from = r.Vec();  // the host's new spot, where it was
+   866	    int8_t fromArea = r.I8();
+   867	    float heading = r.F32();
+   868	    uint8_t named = r.U8();  // none: all partners; else the ones away from the start point the host started at (Y)
+   869	    auto& s = net::Net();
+   870	    bool toUs = named == 0;
+   871	    for (uint8_t i = 0; i < named; ++i) toUs = r.U8() == s.MyId() || toUs;
+   872	    void* me = FindPlayerPed(-1);
+   873	    if (!r.Ok() || !toUs || !me || area < 0 || area > 255) return;
+   874	    const char* busy = OnMission && OnMission()           ? "a mission of its own"
+   875	                       : g_miniGame && *g_miniGame         ? "a minigame or a shop"
+   876	                       : Field<float>(me, kHealth) <= 0.0f ? "dead"
+   877	                                                           : nullptr;
+   878	    if (busy) {
+   879	        LOGI("The host's %s to area %d: we stay (%s)", named ? "start now" : "mission moved it", area, busy);
+   880	        return;
+   881	    }
+   882	    // a short way off, out of a cutscene (the PC host's kMovedAfterScene, 30 m at most): in a car (or put back into it by
+   883	    // the scene's end) we stay in it, it needs no carrying there
+   884	    if (!named && area == 0 && fromArea == 0 && std::hypot(to.x - from.x, to.y - from.y, to.z - from.z) <= 30.0f &&
+   885	        (g_inScene ? g_car >= 0 : InCar(me))) {
+   886	        LOGI("The host's mission moved it a few metres off: we are in a car and stay");
+   887	        return;
+   888	    }
+   889	    int rank = std::max(players::PartnerRank(s.MyId()), 0);
+   890	    CVector at{to.x, to.y, to.z}, p = BesideHost(at, heading, rank);
+   891	    if (rank >= 1) {
+   892	        p = ClearSide(at, heading, p);
+   893	        g_wallCheck = {true, at, p, heading, 0};
+   894	    }
+   895	    uint16_t hostRide = players::RideOf(s.HostId());
+   896	    if (g_inScene) {
+   897	        // the host's cutscene holds us at its place: its end puts us there, not back where we stood before it (nor into
+   898	        // the car we sat in then)
+   899	        g_scenePos = p, g_sceneArea = (int8_t)area, g_sceneHeading = heading;
+   900	        g_car = g_seat = -1;
+   901	    } else {
+   902	        if (onHostMove && onHostMove(area != 0, named != 0)) return;  // aboard: the vehicle brings us
+   903	        void* v = InCar(me) ? Field<void*>(me, kPedVehicle) : nullptr;
+   904	        void* driver = v ? Field<void*>(v, kDriver) : nullptr;
+   905	        bool gunCar = v && partnersCar && partnersCar(v);
+   906	        // riding with another player: its car brings us, into an interior too while it still drives (the plane's hold).
+   907	        // To a start point (start now) on foot, whoever drives. The partners' car of "Reuniting the Families" stays where
+   908	        // the chase left it, everyone out of it to the host on foot.
+   909	        int driverId = driver && driver != me ? players::CopyOf(driver) : -1;
+   910	        if (driverId >= 0 && !named && (area == 0 || players::RideOf((uint8_t)driverId)) && !gunCar) return;
+   911	        // Nor beside a host in a vehicle: 1.5 m from its car is on it, and a story race's start that moved the host's car
+   912	        // threw both cars up (the PC's 16.11). We come on foot then, ours stays. Two bikes fit.
+   913	        int hh = players::HandleOf(s.HostId());
+   914	        void* hp = hh >= 0 && GetPed ? GetPed(hh) : nullptr;
+   915	        void* hostVehicle = hp && InCar(hp) ? Field<void*>(hp, kPedVehicle) : nullptr;
+
+=== Android Gunner.cpp (around PartnerRank) ===
+70-// "Reuniting the Families" for three or four, as its first partner (the PC's GunCar): a car like Sweet's on Sweet's way
+71-// behind it (where its copy drove lately), made as each part of the chase begins or when it falls behind, us at its
+72-// wheel; the others' games put their CJs on its copy. Let go at the host's mission's end.
+73-struct GunCar {
+74-    int handle = -1;
+75-    bool declined = false;  // its driver left its wheel: not put back in this part
+76-    bool driving = false;   // at its wheel last frame
+77-    bool told = false;
+78-    uint64_t triedMs = 0;
+79-    std::deque<std::pair<CVector, CVector>> trail;  // where Sweet's car was lately, and its forward
+80-} gc;
+81-
+82-CVector Pos(void* e) {
+83-    uint8_t* m = Field<uint8_t*>(e, 0x18);
+84-    return m ? *(CVector*)(m + 0x30) : Field<CVector>(e, 0x08);
+85-}
+86-bool InCar(void* ped) { return (Field<uint8_t>(ped, kFlags1) & 1) && Field<void*>(ped, kPedVehicle); }
+87-bool Named(const char* name) { return hostMission && !strcasecmp(hostMission(), name); }
+88-bool HostMissionRuns() { return hostOnMission && hostOnMission(); }
+89-
+90:// the PC's PartnerRank: the partners before us by number
+91-int Rank() {
+92-    auto& s = net::Net();
+93-    int rank = 0;
+94-    for (auto& [id, peer] : s.Peers()) rank += id != s.HostId() && id != s.MyId() && id < s.MyId();
+95-    return rank;
+96-}
+97-int Partners() {  // in the game, ours counted
+98-    auto& s = net::Net();
+99-    int n = 0;
+100-    for (auto& [id, peer] : s.Peers()) n += id != s.HostId();
+101-    return n;
+102-}
+103-bool GunCarMission() { return g.want && Named("drugs4") && Partners() >= 2; }
+104-
+105-void Send(bool on, void* car, const CVector& o, int side, float range, int weapon) {
+106-    uint16_t id = 0;
+107-    if (on && !(car && Field<int32_t>(car, kSubclass) == 6) && !(id = vehicles::NetIdOf(car))) return;
+108-    Writer w(proto::G_PED_ATTACH);
+109-    w.U8(on ? 1 : 0);
+110-    w.U8(3);  // a player
+
+=== Android Launcher files e refs a max_players / kMaxPlayers ===
+total 360
+drwxr-xr-x 2 carlos carlos  4096 dez 26 11:54 .
+drwxr-xr-x 3 carlos carlos  4096 dez 26 11:54 ..
+-rw-r--r-- 1 carlos carlos  6529 dez 26 11:54 ApkUpdate.java
+-rw-r--r-- 1 carlos carlos 12768 dez 26 11:54 App.java
+-rw-r--r-- 1 carlos carlos  8891 dez 26 11:54 Bundles.java
+-rw-r--r-- 1 carlos carlos  1128 dez 26 11:54 CommunityPage.java
+-rw-r--r-- 1 carlos carlos 12555 dez 26 11:54 ConnectPage.java
+-rw-r--r-- 1 carlos carlos  4963 dez 26 11:54 CoopIni.java
+-rw-r--r-- 1 carlos carlos  2820 dez 26 11:54 Download.java
+-rw-r--r-- 1 carlos carlos  3825 dez 26 11:54 Exits.java
+-rw-r--r-- 1 carlos carlos 12191 dez 26 11:54 GameData.java
+-rw-r--r-- 1 carlos carlos 20950 dez 26 11:54 GraphicsMods.java
+-rw-r--r-- 1 carlos carlos  6181 dez 26 11:54 GraphicsPage.java
+-rw-r--r-- 1 carlos carlos  3290 dez 26 11:54 HelpPage.java
+-rw-r--r-- 1 carlos carlos  7288 dez 26 11:54 HostPage.java
+-rw-r--r-- 1 carlos carlos  2390 dez 26 11:54 Http.java
+-rw-r--r-- 1 carlos carlos  3960 dez 26 11:54 InstallPage.java
+-rw-r--r-- 1 carlos carlos 21856 dez 26 11:54 LauncherActivity.java
+-rw-r--r-- 1 carlos carlos 12649 dez 26 11:54 Lobby.java
+-rw-r--r-- 1 carlos carlos  6184 dez 26 11:54 Logs.java
+-rw-r--r-- 1 carlos carlos 13052 dez 26 11:54 MainPage.java
+-rw-r--r-- 1 carlos carlos  9451 dez 26 11:54 ModUpdate.java
+-rw-r--r-- 1 carlos carlos  1904 dez 26 11:54 Native.java
+-rw-r--r-- 1 carlos carlos  5534 dez 26 11:54 NetCheck.java
+-rw-r--r-- 1 carlos carlos  2916 dez 26 11:54 NetService.java
+-rw-r--r-- 1 carlos carlos  1805 dez 26 11:54 NetworkPage.java
+-rw-r--r-- 1 carlos carlos 21641 dez 26 11:54 OpenFolder.java
+-rw-r--r-- 1 carlos carlos   437 dez 26 11:54 Page.java
+-rw-r--r-- 1 carlos carlos  8370 dez 26 11:54 Releases.java
+-rw-r--r-- 1 carlos carlos  8642 dez 26 11:54 Saves.java
+-rw-r--r-- 1 carlos carlos  4006 dez 26 11:54 SavesPage.java
+-rw-r--r-- 1 carlos carlos  4316 dez 26 11:54 Screen.java
+-rw-r--r-- 1 carlos carlos 16159 dez 26 11:54 SettingsPage.java
+-rw-r--r-- 1 carlos carlos  1643 dez 26 11:54 StartPage.java
+-rw-r--r-- 1 carlos carlos  2503 dez 26 11:54 Tr.java
+-rw-r--r-- 1 carlos carlos 19402 dez 26 11:54 Ui.java
+-rw-r--r-- 1 carlos carlos  9573 dez 26 11:54 UpdatesPage.java
+src/android-launcher/java/com/sacoop/launcher/Exits.java:44:                    .append(", ").append(x.getPss() / 1024).append(" MB");
+src/android-launcher/java/com/sacoop/launcher/GraphicsPage.java:104:            String label = ui.fit(ui.menu, Ui.ROW, m.name, W - 96 - 24 - ui.width(ui.menu, Ui.ROW, off));
+src/android-launcher/java/com/sacoop/launcher/Native.java:30:    /** 1 an invite code, 2 an IPv4 address (with a port or without), 3 a code of 0.3.4 or older, 0 none of these */
+src/android-launcher/java/com/sacoop/launcher/Native.java:40:    /** the outside address: 0 nobody answered, 1 the phone's own, 2 shared by the provider, 3 the router changes the port, 4 the router's */
+src/android-launcher/java/com/sacoop/launcher/HelpPage.java:5:/** «A4 Android: помощь»: the logs in one archive, the network check, the questions of the mod's site, the community's places. */
+src/android-launcher/java/com/sacoop/launcher/HelpPage.java:13:        ui.corner("back4.jpg");
+src/android-launcher/java/com/sacoop/launcher/HelpPage.java:31:            ui.body(notes[i], 60, y + h - 4, Ui.DIM);
+src/android-launcher/java/com/sacoop/launcher/HostPage.java:11:    private static final int SAVE = 0, PLAYERS = 1, PASSWORD = 2, LISTED = 3, FIRE = 4, LIFE = 5, TELEPORT = 6, CHEATS = 7, START = 8;
+src/android-launcher/java/com/sacoop/launcher/HostPage.java:49:        int players = Math.max(2, Math.min(4, ini.getInt("server", "max_players", 2)));
+src/android-launcher/java/com/sacoop/launcher/HostPage.java:56:            set("server", "max_players", String.valueOf(players == 4 ? 2 : players + 1));
+src/android-launcher/java/com/sacoop/launcher/ModUpdate.java:13:import java.util.Base64;
+src/android-launcher/java/com/sacoop/launcher/ModUpdate.java:74:            if (lib().length() == m.size && (newer > 0 || (newer == 0 && Long.parseLong(f[4]) == app.apkTime()))) return m;
+src/android-launcher/java/com/sacoop/launcher/ModUpdate.java:85:     * mod.list: "mod <version> <protocol> <apk level> <bytes> <sha256> <url>", then "sign <base64>" of that line. Null
+src/android-launcher/java/com/sacoop/launcher/ModUpdate.java:100:            if (!s.verify(Base64.getDecoder().decode(lines[1].substring(5).trim()))) return null;
+src/android-launcher/java/com/sacoop/launcher/ModUpdate.java:102:            if (f.length != 7 || !f[0].equals(kind) || !f[1].matches("\\d{1,4}(\\.\\d{1,4}){1,3}")) return null;
+src/android-launcher/java/com/sacoop/launcher/ModUpdate.java:105:            m.size = Long.parseLong(f[4]);
+src/android-launcher/java/com/sacoop/launcher/ModUpdate.java:108:            return m.size > 0 && m.size <= most && m.sha256.matches("[0-9a-f]{64}") && m.url.startsWith(Releases.ASSETS) ? m : null;
+src/android-launcher/java/com/sacoop/launcher/Bundles.java:33: * file 283541504 game/assets/texdb/gta3.img
+src/android-launcher/java/com/sacoop/launcher/Bundles.java:84:                        cur.url = f[4];
+src/android-launcher/java/com/sacoop/launcher/Bundles.java:85:                        if (!cur.name.matches("[a-z0-9.-]{1,80}") || cur.size <= 0 || !cur.sha256.matches("[0-9a-f]{64}")
+src/android-launcher/java/com/sacoop/launcher/Bundles.java:121:            byte[] buf = new byte[64];
+src/android-launcher/java/com/sacoop/launcher/Bundles.java:123:            if (n != 64 || !new String(buf, StandardCharsets.US_ASCII).equals(b.sha256)) return false;
+src/android-launcher/java/com/sacoop/launcher/Ui.java:237:    /** the menu's picture in the top right corner (Image/Background, 230.4 units square); on a narrower screen (16:9)
+src/android-launcher/java/com/sacoop/launcher/Ui.java:262:    static final float BACK_W = 150, BACK_H = 44;
+src/android-launcher/java/com/sacoop/launcher/Ui.java:266:        item(s, W - 20 - 48 - width(menu, ROW, s), H - BACK_H, ROW, pressing(W - BACK_W, H - BACK_H - 4, BACK_W + right, BACK_H + 4));
+src/android-launcher/java/com/sacoop/launcher/Ui.java:270:        return hit(W - BACK_W, H - BACK_H - 4, BACK_W + right, BACK_H + 4);
+src/android-launcher/java/com/sacoop/launcher/Ui.java:294:        float room = w - 96 - 24, lw = width(menu, ROW, label), full = width(face, ROW, value);
+src/android-launcher/java/com/sacoop/launcher/ConnectPage.java:83:        if (ui.input(Tr.t("Код приглашения", "Invite code"), code, 60, 74, 430, ui.width(ui.menu, Ui.SMALL, pasteLabel),
+src/android-launcher/java/com/sacoop/launcher/ConnectPage.java:87:        if (ui.input(Tr.t("Пароль", "Password"), password, 520, 74, passW, 0, editing == PASSWORD, true)) edit(PASSWORD);
+src/android-launcher/java/com/sacoop/launcher/ConnectPage.java:110:        float top = 232, bottom = Ui.H - Ui.BACK_H - 4, rowH = 46;
+src/android-launcher/java/com/sacoop/launcher/ConnectPage.java:142:            if (sel) ui.image("cross.png", 14, y - 5, 34, 56, 255);
+src/android-launcher/java/com/sacoop/launcher/ConnectPage.java:216:        if (!Native.OK && clip.length() <= 64) found = clip.trim();
+src/android-launcher/java/com/sacoop/launcher/ConnectPage.java:220:                if (word.length() > 64 || Native.codeKind(word) == 0) continue;
+src/android-launcher/java/com/sacoop/launcher/ConnectPage.java:248:        app.edit(which == CODE ? code : password, which == CODE ? 64 : 32, which == PASSWORD, t -> {
+src/android-launcher/java/com/sacoop/launcher/Saves.java:100:    /** "Wrong Side of the Tracks, сегодня в 02:14. ", "" for a new game */
+src/android-launcher/java/com/sacoop/launcher/Saves.java:107:    /** "сегодня в 02:14", "12 декабря в 02:14" */
+src/android-launcher/java/com/sacoop/launcher/LauncherActivity.java:160:     * digits) and its host's key for this run of the server (64), taken in lower case as the mod writes them. Nothing of it
+src/android-launcher/java/com/sacoop/launcher/LauncherActivity.java:171:        if (!g.matches("[0-9a-f]{16}") || !k.matches("[0-9a-f]{64}")) return null;
+src/android-launcher/java/com/sacoop/launcher/InstallPage.java:65:        if (!note.isEmpty()) ui.bodyWrapped(note, 60, 364, ui.W - 60 - Ui.BACK_W, d.state == GameData.State.WAITING_WIFI ? Ui.DIM : Ui.ERROR);
+src/android-launcher/java/com/sacoop/launcher/MainPage.java:12:    private static final String[] HERO = {"screen11.png", "screen15.png", "screen07.png", "screen09.png", "screen14.png",
+src/android-launcher/java/com/sacoop/launcher/MainPage.java:13:                                          "screen01.png", "screen02.png", "screen04.png"};
+src/android-launcher/java/com/sacoop/launcher/MainPage.java:14:    private static final float[][] SIZE = {{0, 520, 651}, {0, 581, 651}, {40, 389, 647}, {40, 404, 651},
+src/android-launcher/java/com/sacoop/launcher/MainPage.java:15:                                           {0, 584, 652}, {0, 520, 651}, {0, 520, 651}, {0, 448, 651}};
+src/android-launcher/java/com/sacoop/launcher/MainPage.java:58:        if (ui.item(Tr.t("Начать игру", "Start game"), 44, Ui.H - 29.6f - ui.itemHeight(Ui.ITEM), Ui.ITEM, focus == START)) {
+src/android-launcher/java/com/sacoop/launcher/MainPage.java:87:                ui.body(ui.fit(ui.text, Ui.BODY, Releases.title(items.get(i)), 285 - 24), x + 24, y, Ui.GRAY);
+src/android-launcher/java/com/sacoop/launcher/MainPage.java:186:        ui.centred(ui.pricedown, 22, Tr.t("Респект +", "Respect +"), cx, 214, Ui.WHITE);
+src/android-launcher/java/com/sacoop/launcher/MainPage.java:242:        double g = bytes / 1073741824.0;
+src/android-launcher/java/com/sacoop/launcher/MainPage.java:249:        return String.format(Tr.locale(), "%.1f%s%.1f", done / 1073741824.0, of, total / 1073741824.0) + Tr.t(" ГБ", " GB");
+src/android-launcher/java/com/sacoop/launcher/GameData.java:140:                if (r.status != 404) throw new IOException("HTTP " + r.status);
+src/android-launcher/java/com/sacoop/launcher/OpenFolder.java:280:        if (all > 0 && game.getUsableSpace() < all + (64 << 20)) {
+src/android-launcher/java/com/sacoop/launcher/OpenFolder.java:382:    /** a 64-bit library to the end of what the linker maps: one cut short would fell the game where it is loaded */
+src/android-launcher/java/com/sacoop/launcher/OpenFolder.java:385:            byte[] head = new byte[64];
+src/android-launcher/java/com/sacoop/launcher/OpenFolder.java:386:            if (in.length() < 64) return false;
+src/android-launcher/java/com/sacoop/launcher/OpenFolder.java:389:            if (h.getInt(0) != 0x464C457F || head[4] != 2) return true;  // not ours to judge: AML does not load it, the mod tells of 32 bits
+src/android-launcher/java/com/sacoop/launcher/Lobby.java:67:        if (f.length != 10 || !f[0].equals("GAME") || !isHex(f[1], 16) || !isHex(f[2], 64) || !isHex(f[3], 16)) return null;
+src/android-launcher/java/com/sacoop/launcher/Lobby.java:74:            g.players = Integer.parseInt(f[4]);
+src/android-launcher/java/com/sacoop/launcher/Lobby.java:79:        if (g.max < 2 || g.max > 4 || g.players < 1 || g.players > g.max) return null;
+src/android-launcher/java/com/sacoop/launcher/Lobby.java:82:        g.host = text(f[8], 64);
+src/android-launcher/java/com/sacoop/launcher/Lobby.java:114:            return new byte[64];
+src/android-launcher/java/com/sacoop/launcher/Lobby.java:142:                            if (t != null && all.size() < 1024) all.add(new Message(messageTime(line), t));
+
+=== Como libcoop.so e carregada (android-loader / Entry.cpp) ===
+src/android-loader/shared/lib/port-place/PortPlace.h:2:// Putting another author's AML mod into mods/, for the loader (Loader.c, PlacePorts) and for the mod itself: a libcoop.so of
+src/android-loader/shared/lib/mod-source/ModSource.h:2:// Which libcoop.so the loader gives to AML: the APK's own, or the one the launcher downloaded since
+src/android-loader/shared/lib/mod-source/ModSource.h:3:// (src/android-launcher, ModUpdate: <folder>/libcoop.so and <folder>/mod.txt, "<version> <protocol> <bytes> <sha256> ...",
+src/android-loader/shared/lib/mod-source/ModSource.h:37:    if (snprintf(out, outSize, "%s/libcoop.so", folder) >= (int)outSize) return 0;
+src/android-loader/app/entry/Loader.c:2:// among them, from Android/data/<package>/mods (E:/GTA COOP Docs/android.md).
+src/android-loader/app/entry/Loader.c:178:// The patcher can put the mod into the APK (lib/arm64-v8a/libcoop.so): it goes to AML's folder of mods once that APK is
+src/android-loader/app/entry/Loader.c:190:    snprintf(slash + 1, sizeof from - (size_t)(slash + 1 - from), "libcoop.so");
+src/android-loader/app/entry/Loader.c:204:    snprintf(mods, sizeof mods, "/storage/emulated/%u/Android/data/%s/mods", (unsigned)getuid() / 100000u, g_package);
+src/android-loader/app/entry/Loader.c:206:    snprintf(to, sizeof to, "%s/libcoop.so", mods);
+src/android-loader/app/entry/Loader.c:244:    snprintf(mods, sizeof mods, "/storage/emulated/%u/Android/data/%s/mods", (unsigned)getuid() / 100000u, g_package);
+src/android-loader/app/entry/Loader.c:268:// The patcher's --ports puts them next to this library (third_party/mods; tools/android_patch.py has the same list). A
+src/android-loader/app/entry/Loader.c:287:    snprintf(mods, sizeof mods, "/storage/emulated/%u/Android/data/%s/mods", (unsigned)getuid() / 100000u, g_package);
+src/android/app/entry/Entry.cpp:1:// libcoop.so: SA:COOP for GTA SA on Android, an AML (AndroidModLoader) mod. AML loads it from
+src/android/app/entry/Entry.cpp:2:// Android/data/<package>/mods after the game's library has started (JNI_OnLoad and GameNative.implOnInitialSetup done),
+tools/android_patch.py:4:Android/data/<package>/mods (docs/ARCHITECTURE.md).
+tools/android_patch.py:7:        [--mod build/release/bin/libcoop.so] [--skinpacks "E:/GTA COOP/package/coop/skinpacks"]
+tools/android_patch.py:15:  * with --mod, lib/arm64-v8a/libcoop.so too: the loader puts it into AML's folder of mods once this APK is installed,
+tools/android_patch.py:22:  * with --ports, the other authors' AML mods fitted to this game (third_party/mods, tools/build.py: libSAUtils64.so,
+tools/android_patch.py:25:    (one file for the player to install; a newer libcoop.so put into mods/ by hand stays until another APK).
+tools/android_patch.py:82:PORTS = {"libSAUtils64.so": ("third_party/mods/sautils/LICENSE", "SAUtils 1.6 by RusJJ", "MIT"),
+tools/android_patch.py:83:         "libGPS64.so": ("third_party/mods/gps/LICENSE", "GTA:SA GPS 1.4.2 by DK22Pac, JuniorDjjr, juicermv and RusJJ",
+tools/android_patch.py:85:         "libMoreSettings64.so": ("third_party/mods/moresettings/LICENSE", "MoreSettings 1.6 by RusJJ", "MIT")}
+tools/android_patch.py:899:    ap.add_argument("--mod", help="libcoop.so to put into the APK")
+tools/android_patch.py:954:                     LIB + "libcoop.so", LIB + "libSkyGFXMobile64.so", LIB + JPATCH) or n.startswith((SKINPACKS, VOICES, ANIMPACKS, LAUNCHER_ASSETS)) \
+tools/android_patch.py:1005:        out.add(LIB + "libcoop.so", mod)
+tools/android_patch.py:1010:            "libcoop.so carries the core of ZeroTier One 1.16.2 (c) ZeroTier, Inc., under the Mozilla Public License 2.0. "
